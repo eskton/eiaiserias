@@ -1,0 +1,1912 @@
+<roblox version="4">
+<Item class="ReplicatedStorage" referent="RBX00000003"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX00000002"><Properties><string name="Name">Shared</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[-- Все настройки игры в одном месте. Меняй числа и названия здесь,
+-- остальной код подхватит изменения сам.
+
+local Config = {}
+
+Config.GameName = "УЛИЦА 87"
+
+export type Crew = {
+	Id: string,
+	Name: string,
+	Color: BrickColor,
+	Yard: Vector3, -- центр двора района
+	Base: Vector3, -- штаб (гаражи) и точка появления
+}
+
+-- Районы (команды). Положения — в стадах (studs) на карте.
+Config.Crews = {
+	{
+		Id = "Zavod",
+		Name = "Заводские",
+		Color = BrickColor.new("Bright red"),
+		Yard = Vector3.new(-190, 0, -110),
+		Base = Vector3.new(-300, 0, -190),
+	},
+	{
+		Id = "Reka",
+		Name = "Речные",
+		Color = BrickColor.new("Bright blue"),
+		Yard = Vector3.new(190, 0, -110),
+		Base = Vector3.new(300, 0, -190),
+	},
+	{
+		Id = "Vokzal",
+		Name = "Вокзальные",
+		Color = BrickColor.new("Bright yellow"),
+		Yard = Vector3.new(0, 0, 200),
+		Base = Vector3.new(0, 0, 320),
+	},
+} :: { Crew }
+
+-- Те, кто ни за какой район. Захватывать территории не могут.
+Config.Loners = {
+	Id = "Loners",
+	Name = "Одиночки",
+	Color = BrickColor.new("Medium stone grey"),
+	Yard = Vector3.new(140, 0, 130),
+	Base = Vector3.new(140, 0, 130), -- остановка автобуса
+} :: Crew
+
+export type Zone = {
+	Id: string,
+	Name: string,
+	Center: Vector3,
+	Radius: number,
+	StartOwner: string?,
+}
+
+-- Территории, которые можно захватить.
+Config.Zones = {
+	{ Id = "YardZavod", Name = "Двор Заводских", Center = Vector3.new(-190, 0, -110), Radius = 38, StartOwner = "Zavod" },
+	{ Id = "YardReka", Name = "Двор Речных", Center = Vector3.new(190, 0, -110), Radius = 38, StartOwner = "Reka" },
+	{ Id = "YardVokzal", Name = "Двор Вокзальных", Center = Vector3.new(0, 0, 200), Radius = 38, StartOwner = "Vokzal" },
+	{ Id = "Market", Name = "Рынок", Center = Vector3.new(0, 0, 0), Radius = 40 },
+	{ Id = "DK", Name = "ДК «Октябрь»", Center = Vector3.new(0, 0, -230), Radius = 36 },
+} :: { Zone }
+
+-- Ранги по уважению.
+Config.Ranks = {
+	{ Name = "Скорлупа", Min = 0 },
+	{ Name = "Супер", Min = 50 },
+	{ Name = "Молодой", Min = 150 },
+	{ Name = "Старший", Min = 400 },
+	{ Name = "Авторитет", Min = 1000 },
+}
+
+Config.Combat = {
+	Damage = 12, -- урон одного удара (здоровье = 100)
+	Cooldown = 0.55, -- секунд между ударами
+	Range = 6.5, -- дальность удара
+	Knockback = 38, -- сила отброса
+	RespectForKnockout = 10, -- уважение за нокаут
+	RespawnTime = 5, -- секунд до возвращения в игру
+	SafeRadius = 24, -- радиус безопасной зоны у штаба
+	AssistWindow = 10, -- сколько секунд удар «засчитывается» за нокаут
+}
+
+Config.Territory = {
+	CaptureTime = 15, -- секунд для захвата одним человеком
+	DecayPerSecond = 4, -- насколько падает прогресс, если на точке никого
+	IncomeInterval = 30, -- раз в сколько секунд территории приносят уважение
+	IncomeRespect = 2, -- уважение каждому из района за каждую территорию
+	CaptureRespect = 20, -- бонус тем, кто стоял на точке при захвате
+}
+
+Config.Data = {
+	StoreName = "Ulitsa87_v1",
+	AutosaveInterval = 120,
+}
+
+Config.CrewSwitchCooldown = 30 -- секунд между сменами района
+
+function Config.GetCrew(id: string?): Crew?
+	if id == nil then
+		return nil
+	end
+	if id == Config.Loners.Id then
+		return Config.Loners
+	end
+	for _, crew in Config.Crews do
+		if crew.Id == id then
+			return crew
+		end
+	end
+	return nil
+end
+
+-- Возвращает номер ранга и сам ранг для данного уважения.
+function Config.GetRank(respect: number): (number, { Name: string, Min: number })
+	local index = 1
+	for i, rank in Config.Ranks do
+		if respect >= rank.Min then
+			index = i
+		end
+	end
+	return index, Config.Ranks[index]
+end
+
+return Config
+]]></ProtectedString></Properties></Item></Item></Item>
+<Item class="ServerScriptService" referent="RBX0000000B"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX0000000A"><Properties><string name="Name">Server</string></Properties><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">Combat</string><ProtectedString name="Source"><![CDATA[-- Драки на кулаках: удар, урон, отброс, нокауты.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Crews = require(script.Parent:WaitForChild("Crews"))
+local PlayerData = require(script.Parent:WaitForChild("PlayerData"))
+
+local knockbackRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Knockback") :: RemoteEvent
+
+local Combat = {}
+
+local lastPunch: { [Player]: number } = {}
+-- Кто последним бил этого человека: нужно, чтобы засчитать нокаут.
+local lastHit: { [Humanoid]: { attacker: Player, time: number } } = setmetatable({}, { __mode = "k" }) :: any
+
+local function getRoot(character: Model?): BasePart?
+	if not character then
+		return nil
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root
+	end
+	return nil
+end
+
+local function getHumanoid(character: Model?): Humanoid?
+	if not character then
+		return nil
+	end
+	return character:FindFirstChildOfClass("Humanoid")
+end
+
+-- Ближайший противник перед игроком в пределах дальности удара.
+local function findTarget(attacker: Player): (Player?, Humanoid?)
+	local root = getRoot(attacker.Character)
+	if not root then
+		return nil, nil
+	end
+	local look = root.CFrame.LookVector
+	local bestPlayer, bestHumanoid, bestDistance = nil, nil, Config.Combat.Range
+
+	for _, other in Players:GetPlayers() do
+		if Crews.AreEnemies(attacker, other) then
+			local otherRoot = getRoot(other.Character)
+			local otherHumanoid = getHumanoid(other.Character)
+			if otherRoot and otherHumanoid and otherHumanoid.Health > 0 then
+				local offset = otherRoot.Position - root.Position
+				local distance = offset.Magnitude
+				if distance > 0.01 and distance <= bestDistance and look:Dot(offset.Unit) > 0.2 then
+					bestPlayer, bestHumanoid, bestDistance = other, otherHumanoid, distance
+				end
+			end
+		end
+	end
+	return bestPlayer, bestHumanoid
+end
+
+local function punch(player: Player, tool: Tool)
+	local now = os.clock()
+	if now - (lastPunch[player] or 0) < Config.Combat.Cooldown then
+		return
+	end
+	lastPunch[player] = now
+
+	local humanoid = getHumanoid(player.Character)
+	if not humanoid or humanoid.Health <= 0 or tool.Parent ~= player.Character then
+		return
+	end
+
+	-- Анимация замаха из стандартного скрипта Animate.
+	local anim = Instance.new("StringValue")
+	anim.Name = "toolanim"
+	anim.Value = "Slash"
+	anim.Parent = tool
+
+	local handle = tool:FindFirstChild("Handle")
+	local swing = handle and handle:FindFirstChild("Swing")
+	if swing and swing:IsA("Sound") then
+		swing:Play()
+	end
+
+	if Crews.IsInOwnSafeZone(player) then
+		return -- из своего штаба не бьют
+	end
+
+	local target, targetHumanoid = findTarget(player)
+	if not target or not targetHumanoid then
+		return
+	end
+	if Crews.IsInOwnSafeZone(target) then
+		PlayerData.Notify(player, "Это чужой штаб — тут не трогают", "info")
+		return
+	end
+
+	targetHumanoid:TakeDamage(Config.Combat.Damage)
+	lastHit[targetHumanoid] = { attacker = player, time = now }
+
+	local root = getRoot(player.Character)
+	local targetRoot = getRoot(target.Character)
+	if root and targetRoot then
+		local direction = (targetRoot.Position - root.Position) * Vector3.new(1, 0, 1)
+		if direction.Magnitude > 0.01 then
+			knockbackRemote:FireClient(target, direction.Unit * Config.Combat.Knockback)
+		end
+	end
+end
+
+local function makeFists(player: Player): Tool
+	local tool = Instance.new("Tool")
+	tool.Name = "Кулаки"
+	tool.ToolTip = "Драться: клик или тап"
+	tool.CanBeDropped = false
+	tool.RequiresHandle = true
+
+	-- Невидимая «рукоятка»: без неё стандартные анимации инструмента не играют.
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.new(0.4, 0.4, 0.4)
+	handle.Transparency = 1
+	handle.CanCollide = false
+	handle.CanTouch = false
+	handle.CanQuery = false
+	handle.Massless = true
+	handle.Parent = tool
+
+	local swing = Instance.new("Sound")
+	swing.Name = "Swing"
+	swing.SoundId = "rbxasset://sounds/swordslash.wav"
+	swing.Volume = 0.45
+	swing.Parent = handle
+
+	tool.Activated:Connect(function()
+		punch(player, tool)
+	end)
+	return tool
+end
+
+local function onCharacterAdded(player: Player, character: Model)
+	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
+	humanoid.BreakJointsOnDeath = false -- без разлетающихся частей тела
+
+	humanoid.Died:Connect(function()
+		local hit = lastHit[humanoid]
+		lastHit[humanoid] = nil
+		if hit and os.clock() - hit.time <= Config.Combat.AssistWindow and hit.attacker.Parent then
+			PlayerData.AddRespect(hit.attacker, Config.Combat.RespectForKnockout, "нокаут")
+			PlayerData.NotifyAll(string.format("%s вырубает %s", hit.attacker.DisplayName, player.DisplayName), "ko")
+		end
+	end)
+
+	local backpack = player:WaitForChild("Backpack")
+	local fists = makeFists(player)
+	fists.Parent = backpack
+	task.defer(function()
+		if humanoid.Parent and humanoid.Health > 0 and fists.Parent == backpack then
+			humanoid:EquipTool(fists)
+		end
+	end)
+end
+
+function Combat.Init()
+	local function onPlayer(player: Player)
+		player.CharacterAdded:Connect(function(character)
+			onCharacterAdded(player, character)
+		end)
+		if player.Character then
+			task.spawn(onCharacterAdded, player, player.Character)
+		end
+	end
+
+	Players.PlayerAdded:Connect(onPlayer)
+	for _, player in Players:GetPlayers() do
+		onPlayer(player)
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		lastPunch[player] = nil
+	end)
+end
+
+return Combat
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000005"><Properties><string name="Name">Crews</string><ProtectedString name="Source"><![CDATA[-- Команды-районы: создание Teams и помощники «кто за какой район».
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Teams = game:GetService("Teams")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+
+local Crews = {}
+
+local teamsById: { [string]: Team } = {}
+
+local function makeTeam(crew)
+	local team = Instance.new("Team")
+	team.Name = crew.Name
+	team.TeamColor = crew.Color
+	team.AutoAssignable = false
+	team:SetAttribute("CrewId", crew.Id)
+	team.Parent = Teams
+	teamsById[crew.Id] = team
+end
+
+function Crews.Init()
+	for _, crew in Config.Crews do
+		makeTeam(crew)
+	end
+	makeTeam(Config.Loners)
+end
+
+function Crews.GetTeam(id: string): Team?
+	return teamsById[id]
+end
+
+-- Id района игрока ("Zavod", "Reka", ...) или "Loners".
+function Crews.GetCrewId(player: Player): string
+	local team = player.Team
+	if team then
+		local id = team:GetAttribute("CrewId")
+		if type(id) == "string" then
+			return id
+		end
+	end
+	return Config.Loners.Id
+end
+
+-- true, если игрок состоит в настоящем районе (не одиночка).
+function Crews.IsInCrew(player: Player): boolean
+	return Crews.GetCrewId(player) ~= Config.Loners.Id
+end
+
+function Crews.SetCrew(player: Player, id: string)
+	local team = teamsById[id]
+	if team then
+		player.Team = team
+	end
+end
+
+function Crews.GetMembers(id: string): { Player }
+	local members = {}
+	for _, player in Players:GetPlayers() do
+		if Crews.GetCrewId(player) == id then
+			table.insert(members, player)
+		end
+	end
+	return members
+end
+
+-- Можно ли этим двоим драться (свои своих не бьют, одиночки бьют всех).
+function Crews.AreEnemies(a: Player, b: Player): boolean
+	if a == b then
+		return false
+	end
+	local crewA = Crews.GetCrewId(a)
+	if crewA == Config.Loners.Id then
+		return true
+	end
+	return crewA ~= Crews.GetCrewId(b)
+end
+
+-- Стоит ли игрок в безопасной зоне своего штаба.
+function Crews.IsInOwnSafeZone(player: Player): boolean
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return false
+	end
+	local crew = Config.GetCrew(Crews.GetCrewId(player))
+	if not crew then
+		return false
+	end
+	local offset = root.Position - crew.Base
+	local flat = Vector3.new(offset.X, 0, offset.Z)
+	return flat.Magnitude <= Config.Combat.SafeRadius
+end
+
+return Crews
+]]></ProtectedString></Properties></Item><Item class="Script" referent="RBX00000006"><Properties><string name="Name">Main</string><ProtectedString name="Source"><![CDATA[-- Точка входа сервера: создаёт удалённые события, карту, районы и запускает системы.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+-- Удалённые события для связи сервера и игроков. Создаём до запуска модулей.
+local remotes = Instance.new("Folder")
+remotes.Name = "Remotes"
+for _, name in { "Notify", "ChooseCrew", "Knockback" } do
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = name
+	remote.Parent = remotes
+end
+remotes.Parent = ReplicatedStorage
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local MapBuilder = require(script.Parent:WaitForChild("MapBuilder"))
+local Crews = require(script.Parent:WaitForChild("Crews"))
+local PlayerData = require(script.Parent:WaitForChild("PlayerData"))
+local Combat = require(script.Parent:WaitForChild("Combat"))
+local Territory = require(script.Parent:WaitForChild("Territory"))
+
+-- Появлением персонажей управляем сами, чтобы сначала успела построиться карта.
+Players.CharacterAutoLoads = false
+
+MapBuilder.Build()
+MapBuilder.SetupLighting()
+Crews.Init()
+PlayerData.Init()
+Combat.Init()
+Territory.Init()
+
+local lastSwitch: { [Player]: number } = {}
+
+local function spawnCharacter(player: Player)
+	if player.Parent then
+		player:LoadCharacter()
+	end
+end
+
+local function onPlayerAdded(player: Player)
+	Crews.SetCrew(player, Config.Loners.Id)
+
+	player.CharacterAdded:Connect(function(character)
+		local humanoid = character:WaitForChild("Humanoid") :: Humanoid
+		humanoid.Died:Connect(function()
+			task.delay(Config.Combat.RespawnTime, function()
+				-- Не перерождаем, если игрок уже появился заново (например, сменил район).
+				if player.Character == character then
+					spawnCharacter(player)
+				end
+			end)
+		end)
+	end)
+
+	spawnCharacter(player)
+	PlayerData.Notify(player, "Добро пожаловать на " .. Config.GameName .. "! Выбери район.", "info")
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+for _, player in Players:GetPlayers() do
+	task.spawn(onPlayerAdded, player)
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	lastSwitch[player] = nil
+end)
+
+local chooseCrew = remotes:WaitForChild("ChooseCrew") :: RemoteEvent
+chooseCrew.OnServerEvent:Connect(function(player: Player, crewId: any)
+	if type(crewId) ~= "string" then
+		return
+	end
+	local crew = Config.GetCrew(crewId)
+	if not crew or Crews.GetCrewId(player) == crewId then
+		return
+	end
+
+	local now = os.clock()
+	local remaining = Config.CrewSwitchCooldown - (now - (lastSwitch[player] or -math.huge))
+	if remaining > 0 then
+		PlayerData.Notify(player, string.format("Сменить район можно через %d сек.", math.ceil(remaining)), "info")
+		return
+	end
+	lastSwitch[player] = now
+
+	Crews.SetCrew(player, crewId)
+	if crewId == Config.Loners.Id then
+		PlayerData.NotifyAll(player.DisplayName .. " теперь одиночка", "crew")
+	else
+		PlayerData.NotifyAll(player.DisplayName .. " теперь за " .. crew.Name, "crew")
+	end
+	spawnCharacter(player)
+end)
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000007"><Properties><string name="Name">MapBuilder</string><ProtectedString name="Source"><![CDATA[-- Строит карту: дворы с пятиэтажками, гаражи-штабы, рынок, ДК, вокзал, завод, реку.
+-- Карту можно «запечь» в редакторе, чтобы двигать её руками:
+-- в Command Bar выполни  require(game.ServerScriptService.Server.MapBuilder).Build()
+
+local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+
+local MapBuilder = {}
+
+local MAP_SIZE = 800
+local FLOOR_HEIGHT = 8
+
+local ASPHALT = Color3.fromRGB(68, 68, 72)
+local GRASS = Color3.fromRGB(96, 112, 62)
+local WARM = Color3.fromRGB(255, 212, 140)
+local DARK_GLASS = Color3.fromRGB(38, 44, 54)
+local DOOR = Color3.fromRGB(92, 64, 44)
+local CONCRETE = Color3.fromRGB(150, 150, 150)
+local METAL = Color3.fromRGB(95, 98, 100)
+local BOARD = Color3.fromRGB(120, 86, 56)
+local PANEL_COLORS = {
+	Color3.fromRGB(198, 190, 172),
+	Color3.fromRGB(176, 178, 170),
+	Color3.fromRGB(205, 186, 160),
+	Color3.fromRGB(168, 176, 182),
+}
+
+local function part(
+	parent: Instance,
+	size: Vector3,
+	cframe: CFrame,
+	color: Color3,
+	material: Enum.Material?,
+	props: { [string]: any }?
+): Part
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.Size = size
+	p.CFrame = cframe
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	if props then
+		for key, value in props do
+			(p :: any)[key] = value
+		end
+	end
+	p.Parent = parent
+	return p
+end
+
+local function model(parent: Instance, name: string): Model
+	local m = Instance.new("Model")
+	m.Name = name
+	m.Parent = parent
+	return m
+end
+
+-- Вертикальный цилиндр (в Roblox ось цилиндра — X, поэтому поворачиваем).
+local function column(parent: Instance, base: Vector3, height: number, diameter: number, color: Color3, material: Enum.Material?)
+	return part(
+		parent,
+		Vector3.new(height, diameter, diameter),
+		CFrame.new(base + Vector3.new(0, height / 2, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		color,
+		material,
+		{ Shape = Enum.PartType.Cylinder }
+	)
+end
+
+-- Плоский круг на земле.
+local function disc(parent: Instance, center: Vector3, radius: number, color: Color3, material: Enum.Material?, props: { [string]: any }?)
+	local p = part(
+		parent,
+		Vector3.new(0.3, radius * 2, radius * 2),
+		CFrame.new(center + Vector3.new(0, 0.15, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		color,
+		material,
+		props
+	)
+	p.Shape = Enum.PartType.Cylinder
+	return p
+end
+
+local function sign(parent: Instance, cframe: CFrame, size: Vector3, text: string, background: Color3)
+	local board = part(parent, size, cframe, background, Enum.Material.SmoothPlastic)
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front
+	gui.PixelsPerStud = 25
+	gui.Parent = board
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBlack
+	label.TextScaled = true
+	label.TextColor3 = Color3.fromRGB(250, 245, 230)
+	label.Text = text
+	label.Parent = gui
+	return board
+end
+
+-- Панельная пятиэтажка. cf — центр основания, подъезды смотрят по cf.LookVector.
+local function panelHouse(parent: Instance, cf: CFrame, length: number, floors: number, rng: Random)
+	local house = model(parent, "Пятиэтажка")
+	local depth = 16
+	local height = floors * FLOOR_HEIGHT
+	part(
+		house,
+		Vector3.new(length, height, depth),
+		cf * CFrame.new(0, height / 2, 0),
+		PANEL_COLORS[rng:NextInteger(1, #PANEL_COLORS)],
+		Enum.Material.Concrete
+	)
+	part(house, Vector3.new(length + 1, 1, depth + 1), cf * CFrame.new(0, height + 0.5, 0), Color3.fromRGB(62, 62, 64), Enum.Material.Slate)
+
+	local doors = {}
+	for i = 1, 3 do
+		local x = -length / 2 + i * length / 4
+		table.insert(doors, x)
+		part(house, Vector3.new(4, 7, 0.4), cf * CFrame.new(x, 3.5, -(depth / 2 + 0.2)), DOOR, Enum.Material.Wood)
+		part(house, Vector3.new(6, 0.5, 3), cf * CFrame.new(x, 7.5, -(depth / 2 + 1.5)), CONCRETE, Enum.Material.Concrete)
+	end
+
+	local columns = math.floor(length / 8)
+	for floor = 0, floors - 1 do
+		for c = 0, columns - 1 do
+			local x = -length / 2 + 4 + c * 8
+			local y = floor * FLOOR_HEIGHT + 4.5
+			for _, side in { -1, 1 } do
+				local nearDoor = false
+				if floor == 0 and side == -1 then
+					for _, doorX in doors do
+						if math.abs(doorX - x) < 4 then
+							nearDoor = true
+						end
+					end
+				end
+				if not nearDoor then
+					local lit = rng:NextNumber() < 0.3
+					part(
+						house,
+						Vector3.new(3.2, 3.6, 0.3),
+						cf * CFrame.new(x, y, side * (depth / 2 + 0.1)),
+						lit and WARM or DARK_GLASS,
+						lit and Enum.Material.Neon or Enum.Material.Glass,
+						{ CanCollide = false }
+					)
+				end
+			end
+		end
+	end
+end
+
+local function tree(parent: Instance, position: Vector3, rng: Random)
+	local leaves = { Color3.fromRGB(196, 120, 40), Color3.fromRGB(210, 170, 50), Color3.fromRGB(110, 130, 60) }
+	part(parent, Vector3.new(1.6, 10, 1.6), CFrame.new(position + Vector3.new(0, 5, 0)), Color3.fromRGB(86, 64, 46), Enum.Material.Wood)
+	part(
+		parent,
+		Vector3.new(12, 12, 12),
+		CFrame.new(position + Vector3.new(0, 13, 0)),
+		leaves[rng:NextInteger(1, #leaves)],
+		Enum.Material.Grass,
+		{
+			Shape = Enum.PartType.Ball,
+			CanCollide = false,
+		}
+	)
+end
+
+local function bench(parent: Instance, cf: CFrame)
+	part(parent, Vector3.new(6, 0.5, 2), cf * CFrame.new(0, 1.6, 0), BOARD, Enum.Material.WoodPlanks)
+	part(parent, Vector3.new(6, 1.6, 0.4), cf * CFrame.new(0, 2.6, 0.9), BOARD, Enum.Material.WoodPlanks)
+	part(parent, Vector3.new(0.5, 1.6, 1.6), cf * CFrame.new(-2.6, 0.8, 0), METAL, Enum.Material.Metal)
+	part(parent, Vector3.new(0.5, 1.6, 1.6), cf * CFrame.new(2.6, 0.8, 0), METAL, Enum.Material.Metal)
+end
+
+local function streetLamp(parent: Instance, position: Vector3)
+	part(parent, Vector3.new(0.6, 14, 0.6), CFrame.new(position + Vector3.new(0, 7, 0)), METAL, Enum.Material.Metal)
+	local lamp = part(
+		parent,
+		Vector3.new(1.6, 0.8, 1.6),
+		CFrame.new(position + Vector3.new(0, 14.2, 0)),
+		WARM,
+		Enum.Material.Neon,
+		{ CanCollide = false }
+	)
+	local light = Instance.new("PointLight")
+	light.Range = 28
+	light.Brightness = 2
+	light.Color = WARM
+	light.Parent = lamp
+end
+
+-- Фонари вдоль линии от a до b, с отступами от концов.
+local function lampRow(parent: Instance, a: Vector3, b: Vector3, startGap: number, endGap: number)
+	local offset = b - a
+	local length = offset.Magnitude
+	local dir = offset.Unit
+	local side = dir:Cross(Vector3.yAxis) * 7
+	local distance = startGap
+	local flip = 1
+	while distance <= length - endGap do
+		streetLamp(parent, a + dir * distance + side * flip)
+		distance += 32
+		flip = -flip
+	end
+end
+
+local function hockeyBox(parent: Instance, cf: CFrame)
+	local w, l = 26, 40
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			part(
+				parent,
+				Vector3.new(0.6, 3.5, l / 2 - 4),
+				cf * CFrame.new(sx * w / 2, 1.75, sz * (l / 4 + 2)),
+				BOARD,
+				Enum.Material.WoodPlanks
+			)
+			part(
+				parent,
+				Vector3.new(w / 2 - 4, 3.5, 0.6),
+				cf * CFrame.new(sx * (w / 4 + 2), 1.75, sz * l / 2),
+				BOARD,
+				Enum.Material.WoodPlanks
+			)
+		end
+	end
+end
+
+local function buildYard(parent: Instance, crew: Config.Crew, rng: Random)
+	local yard = model(parent, "Двор_" .. crew.Id)
+	local center = crew.Yard
+	local toCenter = Vector3.new(-center.X, 0, -center.Z)
+	local forward = if toCenter.Magnitude > 1 then toCenter.Unit else Vector3.new(0, 0, -1)
+	local right = forward:Cross(Vector3.yAxis)
+	local cf = CFrame.lookAt(center, center + forward)
+
+	part(yard, Vector3.new(104, 0.4, 104), cf * CFrame.new(0, 0.2, 0), GRASS, Enum.Material.Grass)
+
+	local back = center - forward * 64
+	panelHouse(yard, CFrame.lookAt(back, back + forward), 80, 5, rng)
+	for _, s in { -1, 1 } do
+		local pos = center + right * 64 * s
+		panelHouse(yard, CFrame.lookAt(pos, pos - right * s), 80, 5, rng)
+	end
+
+	hockeyBox(yard, cf)
+	bench(yard, cf * CFrame.new(-19, 0, 0) * CFrame.Angles(0, math.rad(-90), 0))
+	bench(yard, cf * CFrame.new(19, 0, 0) * CFrame.Angles(0, math.rad(90), 0))
+	for _, p in { Vector3.new(-40, 0, -25), Vector3.new(40, 0, -25), Vector3.new(-40, 0, 28), Vector3.new(40, 0, 28) } do
+		tree(yard, cf:PointToWorldSpace(p), rng)
+	end
+end
+
+-- Гаражи-штаб района и точки появления.
+local function buildBase(parent: Instance, crew: Config.Crew)
+	local base = model(parent, "Штаб_" .. crew.Id)
+	local toYard = Vector3.new(crew.Yard.X - crew.Base.X, 0, crew.Yard.Z - crew.Base.Z)
+	local facing = if toYard.Magnitude > 1 then toYard.Unit else Vector3.new(0, 0, -1)
+	local cf = CFrame.lookAt(crew.Base, crew.Base + facing)
+	local doorColor = crew.Color.Color:Lerp(Color3.new(0, 0, 0), 0.25)
+
+	for i = 0, 3 do
+		local x = -21 + i * 14
+		part(base, Vector3.new(12, 9, 16), cf * CFrame.new(x, 4.5, 16), METAL, Enum.Material.CorrodedMetal)
+		part(base, Vector3.new(10, 7.5, 0.3), cf * CFrame.new(x, 3.75, 7.85), doorColor, Enum.Material.Metal)
+	end
+	part(base, Vector3.new(58, 0.8, 18), cf * CFrame.new(0, 9.4, 16), Color3.fromRGB(55, 55, 58), Enum.Material.Slate)
+	sign(base, cf * CFrame.new(0, 12.5, 8), Vector3.new(36, 5, 0.4), "ШТАБ · " .. string.upper(crew.Name), doorColor)
+
+	disc(base, crew.Base, Config.Combat.SafeRadius, crew.Color.Color, Enum.Material.Neon, {
+		Transparency = 0.88,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+	})
+
+	for _, x in { -6, 6 } do
+		local spawn = Instance.new("SpawnLocation")
+		spawn.Anchored = true
+		spawn.Size = Vector3.new(8, 1, 8)
+		spawn.CFrame = cf * CFrame.new(x, 0.5, -4)
+		spawn.TeamColor = crew.Color
+		spawn.BrickColor = crew.Color
+		spawn.Neutral = false
+		spawn.AllowTeamChangeOnTouch = false
+		spawn.Duration = 3
+		spawn.TopSurface = Enum.SurfaceType.Smooth
+		spawn.Parent = base
+	end
+end
+
+-- Остановка для одиночек.
+local function buildBusStop(parent: Instance)
+	local stop = model(parent, "Остановка")
+	local pos = Config.Loners.Base
+	local facing = Vector3.new(-pos.X, 0, -pos.Z).Unit
+	local cf = CFrame.lookAt(pos, pos + facing)
+	part(stop, Vector3.new(14, 0.6, 6), cf * CFrame.new(0, 8, 4), Color3.fromRGB(70, 110, 90), Enum.Material.Metal)
+	part(
+		stop,
+		Vector3.new(14, 7.5, 0.4),
+		cf * CFrame.new(0, 4, 7),
+		Color3.fromRGB(150, 190, 200),
+		Enum.Material.Glass,
+		{ Transparency = 0.4 }
+	)
+	bench(stop, cf * CFrame.new(0, 0, 5))
+	sign(stop, cf * CFrame.new(-9, 9, 4), Vector3.new(3, 3, 0.3), "А", Color3.fromRGB(40, 120, 70))
+
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Anchored = true
+	spawn.Size = Vector3.new(8, 1, 8)
+	spawn.CFrame = cf * CFrame.new(0, 0.5, -6)
+	spawn.TeamColor = Config.Loners.Color
+	spawn.BrickColor = Config.Loners.Color
+	spawn.Neutral = false
+	spawn.AllowTeamChangeOnTouch = false
+	spawn.Duration = 3
+	spawn.Parent = stop
+end
+
+local function buildMarket(parent: Instance)
+	local market = model(parent, "Рынок")
+	disc(market, Vector3.zero, 44, Color3.fromRGB(120, 116, 110), Enum.Material.Concrete)
+	local colors = {
+		Color3.fromRGB(180, 70, 60),
+		Color3.fromRGB(70, 120, 170),
+		Color3.fromRGB(200, 170, 60),
+		Color3.fromRGB(90, 150, 90),
+		Color3.fromRGB(170, 110, 170),
+		Color3.fromRGB(210, 140, 70),
+	}
+	for i = 1, 6 do
+		local angle = math.rad(i * 60)
+		local pos = Vector3.new(math.cos(angle) * 24, 0, math.sin(angle) * 24)
+		local cf = CFrame.lookAt(pos, Vector3.zero)
+		part(market, Vector3.new(8, 7, 7), cf * CFrame.new(0, 3.5, 1.5), Color3.fromRGB(205, 200, 190), Enum.Material.Concrete)
+		part(
+			market,
+			Vector3.new(9, 0.4, 4),
+			cf * CFrame.new(0, 7.2, -3.5) * CFrame.Angles(math.rad(-12), 0, 0),
+			colors[i],
+			Enum.Material.Fabric
+		)
+		part(market, Vector3.new(8, 3, 1.4), cf * CFrame.new(0, 1.5, -2.6), BOARD, Enum.Material.WoodPlanks)
+	end
+end
+
+local function buildDK(parent: Instance)
+	local dk = model(parent, "ДК")
+	local zone = Vector3.new(0, 0, -230)
+	for _, z in Config.Zones do
+		if z.Id == "DK" then
+			zone = z.Center
+		end
+	end
+	disc(dk, zone, 40, Color3.fromRGB(128, 124, 118), Enum.Material.Concrete)
+
+	local pos = zone + Vector3.new(0, 0, -65)
+	local cf = CFrame.lookAt(pos, pos + Vector3.new(0, 0, 1))
+	part(dk, Vector3.new(80, 32, 36), cf * CFrame.new(0, 16, 0), Color3.fromRGB(214, 196, 168), Enum.Material.Concrete)
+	part(dk, Vector3.new(62, 3, 12), cf * CFrame.new(0, 27.5, -23), Color3.fromRGB(230, 220, 200), Enum.Material.Concrete)
+	for i = -2, 3 do
+		column(
+			dk,
+			cf:PointToWorldSpace(Vector3.new(-27.5 + (i + 2) * 11, 0, -25)),
+			26,
+			3,
+			Color3.fromRGB(236, 230, 214),
+			Enum.Material.Marble
+		)
+	end
+	for step = 0, 2 do
+		part(
+			dk,
+			Vector3.new(64, 0.8, 14 - step * 3),
+			cf * CFrame.new(0, 0.4 + step * 0.8, -24 + step * 1.5),
+			CONCRETE,
+			Enum.Material.Concrete
+		)
+	end
+	sign(dk, cf * CFrame.new(0, 27.5, -29.3), Vector3.new(40, 3, 0.4), "ДК «ОКТЯБРЬ»", Color3.fromRGB(150, 40, 40))
+end
+
+local function buildFactory(parent: Instance)
+	local factory = model(parent, "Завод")
+	part(factory, Vector3.new(60, 28, 40), CFrame.new(-345, 14, -20), Color3.fromRGB(122, 62, 50), Enum.Material.Brick)
+	part(factory, Vector3.new(61, 1, 41), CFrame.new(-345, 28.5, -20), Color3.fromRGB(60, 60, 62), Enum.Material.Slate)
+	for i = 0, 9 do
+		local color = if i % 2 == 0 then Color3.fromRGB(176, 50, 44) else Color3.fromRGB(230, 226, 220)
+		column(factory, Vector3.new(-330, i * 9, 30), 9, 8, color, Enum.Material.Concrete)
+	end
+	sign(
+		factory,
+		CFrame.lookAt(Vector3.new(-314.6, 22, -20), Vector3.new(-300, 22, -20)),
+		Vector3.new(30, 4, 0.4),
+		"ЗАВОД",
+		Color3.fromRGB(110, 40, 36)
+	)
+end
+
+local function buildRiver(parent: Instance)
+	local river = model(parent, "Река")
+	part(river, Vector3.new(52, 0.5, MAP_SIZE), CFrame.new(374, 0.25, 0), Color3.fromRGB(48, 88, 126), Enum.Material.Glass, {
+		Transparency = 0.2,
+		CanCollide = false,
+	})
+	part(river, Vector3.new(0.4, 0.4, MAP_SIZE), CFrame.new(346, 3.5, 0), METAL, Enum.Material.Metal)
+	part(river, Vector3.new(0.4, 0.4, MAP_SIZE), CFrame.new(346, 2, 0), METAL, Enum.Material.Metal)
+	part(river, Vector3.new(1, 10, MAP_SIZE), CFrame.new(346, 5, 0), METAL, nil, { Transparency = 1 })
+end
+
+local function buildRailway(parent: Instance)
+	local railway = model(parent, "Железная дорога")
+	for x = -396, 396, 6 do
+		part(railway, Vector3.new(2, 0.4, 10), CFrame.new(x, 0.2, 376), Color3.fromRGB(70, 52, 40), Enum.Material.Wood)
+	end
+	for _, z in { 373, 379 } do
+		part(railway, Vector3.new(MAP_SIZE, 0.6, 0.5), CFrame.new(0, 0.7, z), METAL, Enum.Material.Metal)
+	end
+	local station = Vector3.new(-110, 0, 345)
+	local cf = CFrame.lookAt(station, station + Vector3.new(0, 0, -1))
+	part(railway, Vector3.new(50, 16, 20), cf * CFrame.new(0, 8, 0), Color3.fromRGB(196, 176, 120), Enum.Material.Concrete)
+	sign(railway, cf * CFrame.new(0, 13, -10.3), Vector3.new(22, 3.5, 0.4), "ВОКЗАЛ", Color3.fromRGB(40, 70, 120))
+end
+
+function MapBuilder.SetupLighting()
+	Lighting.ClockTime = 17.6
+	Lighting.Brightness = 2
+	Lighting.Ambient = Color3.fromRGB(60, 60, 70)
+	Lighting.OutdoorAmbient = Color3.fromRGB(112, 106, 114)
+	if not Lighting:FindFirstChildOfClass("Atmosphere") then
+		local atmosphere = Instance.new("Atmosphere")
+		atmosphere.Density = 0.36
+		atmosphere.Offset = 0.1
+		atmosphere.Color = Color3.fromRGB(196, 186, 176)
+		atmosphere.Decay = Color3.fromRGB(104, 110, 124)
+		atmosphere.Glare = 0.15
+		atmosphere.Haze = 1.6
+		atmosphere.Parent = Lighting
+	end
+	if not Lighting:FindFirstChild("Ulitsa87Grade") then
+		local grade = Instance.new("ColorCorrectionEffect")
+		grade.Name = "Ulitsa87Grade"
+		grade.Saturation = -0.2
+		grade.Contrast = 0.08
+		grade.TintColor = Color3.fromRGB(255, 242, 228)
+		grade.Parent = Lighting
+	end
+end
+
+-- Строит карту, если её ещё нет. Возвращает модель Map.
+function MapBuilder.Build(): Model
+	local existing = workspace:FindFirstChild("Map")
+	if existing and existing:IsA("Model") then
+		return existing
+	end
+
+	local rng = Random.new(87)
+	local map = Instance.new("Model")
+	map.Name = "Map"
+
+	part(map, Vector3.new(MAP_SIZE, 4, MAP_SIZE), CFrame.new(0, -2, 0), ASPHALT, Enum.Material.Asphalt)
+	local half = MAP_SIZE / 2
+	for _, wall in
+		{
+			{ Vector3.new(MAP_SIZE, 80, 2), Vector3.new(0, 40, half) },
+			{ Vector3.new(MAP_SIZE, 80, 2), Vector3.new(0, 40, -half) },
+			{ Vector3.new(2, 80, MAP_SIZE), Vector3.new(half, 40, 0) },
+			{ Vector3.new(2, 80, MAP_SIZE), Vector3.new(-half, 40, 0) },
+		}
+	do
+		part(map, wall[1], CFrame.new(wall[2]), ASPHALT, nil, { Transparency = 1, Name = "Граница" })
+	end
+
+	for _, crew in Config.Crews do
+		buildYard(map, crew, rng)
+		buildBase(map, crew)
+	end
+	buildBusStop(map)
+	buildMarket(map)
+	buildDK(map)
+	buildFactory(map)
+	buildRiver(map)
+	buildRailway(map)
+
+	local lamps = model(map, "Фонари")
+	for _, crew in Config.Crews do
+		lampRow(lamps, Vector3.zero, crew.Yard, 50, 58)
+	end
+	for _, zone in Config.Zones do
+		if zone.Id == "DK" then
+			lampRow(lamps, Vector3.zero, zone.Center, 50, 44)
+		end
+	end
+	lampRow(lamps, Vector3.zero, Config.Loners.Base, 50, 14)
+
+	MapBuilder.SetupLighting()
+	map.Parent = workspace
+	return map
+end
+
+return MapBuilder
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000008"><Properties><string name="Name">PlayerData</string><ProtectedString name="Source"><![CDATA[-- Уважение, ранги, таблица лидеров и сохранение между заходами.
+
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+
+local notifyRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Notify") :: RemoteEvent
+
+local PlayerData = {}
+
+local RESPECT = "Уважение"
+local RANK = "Ранг"
+
+local store: DataStore? = nil
+local storeWorks = true
+local loaded: { [Player]: boolean } = {}
+
+local function disableSaving(reason: any)
+	if storeWorks then
+		storeWorks = false
+		warn("[Улица 87] Сохранения выключены (в Studio это нормально): " .. tostring(reason))
+	end
+end
+
+local function getStore(): DataStore?
+	if not storeWorks then
+		return nil
+	end
+	if store then
+		return store
+	end
+	local ok, result = pcall(function()
+		return DataStoreService:GetDataStore(Config.Data.StoreName)
+	end)
+	if ok then
+		store = result
+		return result
+	end
+	disableSaving(result)
+	return nil
+end
+
+local function key(player: Player): string
+	return "p_" .. player.UserId
+end
+
+-- Возвращает (уважение, удалось ли загрузить).
+local function load(player: Player): (number, boolean)
+	local ds = getStore()
+	if not ds then
+		return 0, false
+	end
+	for _ = 1, 3 do
+		local ok, value = pcall(function()
+			return ds:GetAsync(key(player))
+		end)
+		if ok then
+			if type(value) == "table" and type(value.Respect) == "number" then
+				return value.Respect, true
+			end
+			return 0, true
+		end
+		local message = tostring(value)
+		if string.find(message, "StudioAccessToApisNotAllowed") or string.find(message, "publish") then
+			disableSaving(message)
+			return 0, false
+		end
+		warn("[Улица 87] Не удалось загрузить данные " .. player.Name .. ": " .. message)
+		task.wait(2)
+	end
+	return 0, false
+end
+
+local function save(player: Player)
+	-- Не сохраняем, если загрузка не удалась: иначе затрём старый прогресс нулём.
+	if not loaded[player] then
+		return
+	end
+	local ds = getStore()
+	if not ds then
+		return
+	end
+	local respect = PlayerData.GetRespect(player)
+	local ok, err = pcall(function()
+		ds:SetAsync(key(player), { Respect = respect })
+	end)
+	if not ok then
+		warn("[Улица 87] Не удалось сохранить " .. player.Name .. ": " .. tostring(err))
+	end
+end
+
+local function setup(player: Player)
+	local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+
+	local respect = Instance.new("IntValue")
+	respect.Name = RESPECT
+	respect.Parent = stats
+
+	local rank = Instance.new("StringValue")
+	rank.Name = RANK
+	rank.Value = Config.Ranks[1].Name
+	rank.Parent = stats
+
+	stats.Parent = player
+
+	local value, ok = load(player)
+	if player.Parent == nil then
+		return -- игрок успел выйти
+	end
+	loaded[player] = ok
+	respect.Value = value
+	local _, current = Config.GetRank(value)
+	rank.Value = current.Name
+end
+
+function PlayerData.Notify(player: Player, text: string, kind: string?)
+	notifyRemote:FireClient(player, text, kind or "info")
+end
+
+function PlayerData.NotifyAll(text: string, kind: string?)
+	notifyRemote:FireAllClients(text, kind or "info")
+end
+
+function PlayerData.GetRespect(player: Player): number
+	local stats = player:FindFirstChild("leaderstats")
+	local respect = stats and stats:FindFirstChild(RESPECT)
+	if respect and respect:IsA("IntValue") then
+		return respect.Value
+	end
+	return 0
+end
+
+-- Добавить уважение. reason — короткая подпись для всплывающего сообщения.
+function PlayerData.AddRespect(player: Player, amount: number, reason: string?)
+	local stats = player:FindFirstChild("leaderstats")
+	local respect = stats and stats:FindFirstChild(RESPECT)
+	local rank = stats and stats:FindFirstChild(RANK)
+	if not (respect and respect:IsA("IntValue") and rank and rank:IsA("StringValue")) then
+		return
+	end
+
+	local oldIndex = Config.GetRank(respect.Value)
+	respect.Value = math.max(0, respect.Value + amount)
+	local newIndex, newRank = Config.GetRank(respect.Value)
+	rank.Value = newRank.Name
+
+	if reason then
+		PlayerData.Notify(player, string.format("+%d уважения: %s", amount, reason), "respect")
+	end
+	if newIndex > oldIndex then
+		PlayerData.NotifyAll(string.format("%s теперь %s!", player.DisplayName, newRank.Name), "rank")
+	end
+end
+
+function PlayerData.Init()
+	Players.PlayerAdded:Connect(setup)
+	for _, player in Players:GetPlayers() do
+		task.spawn(setup, player)
+	end
+
+	Players.PlayerRemoving:Connect(function(player)
+		save(player)
+		loaded[player] = nil
+	end)
+
+	game:BindToClose(function()
+		if not storeWorks then
+			return
+		end
+		for _, player in Players:GetPlayers() do
+			task.spawn(save, player)
+		end
+		task.wait(3)
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(Config.Data.AutosaveInterval)
+			for _, player in Players:GetPlayers() do
+				task.spawn(save, player)
+			end
+		end
+	end)
+end
+
+return PlayerData
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000009"><Properties><string name="Name">Territory</string><ProtectedString name="Source"><![CDATA[-- Территории: захват точек районами и доход с них.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Crews = require(script.Parent:WaitForChild("Crews"))
+local PlayerData = require(script.Parent:WaitForChild("PlayerData"))
+
+local Territory = {}
+
+type State = {
+	Zone: Config.Zone,
+	Owner: string, -- Id района или ""
+	Capturer: string, -- кто сейчас захватывает, или ""
+	Progress: number, -- 0..100
+	Contested: boolean,
+	Model: Model,
+	Ring: BasePart,
+	Flag: BasePart,
+	Title: TextLabel,
+	Status: TextLabel,
+	Bar: Frame,
+}
+
+local states: { State } = {}
+
+local NEUTRAL_COLOR = Color3.fromRGB(235, 235, 235)
+
+local function crewColor(id: string): Color3
+	local crew = Config.GetCrew(id)
+	return crew and crew.Color.Color or NEUTRAL_COLOR
+end
+
+local function crewName(id: string): string
+	local crew = Config.GetCrew(id)
+	return crew and crew.Name or "никто"
+end
+
+local function makePart(props: { [string]: any }): Part
+	local part = Instance.new("Part")
+	part.Anchored = true
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	for key, value in props do
+		(part :: any)[key] = value
+	end
+	return part
+end
+
+local function makeLabel(parent: Instance, y: number, height: number): TextLabel
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.new(1, 0, height, 0)
+	label.Position = UDim2.new(0, 0, y, 0)
+	label.Font = Enum.Font.GothamBold
+	label.TextScaled = true
+	label.TextColor3 = Color3.new(1, 1, 1)
+	label.TextStrokeTransparency = 0.4
+	label.Parent = parent
+	return label
+end
+
+local function buildZone(zone: Config.Zone, folder: Folder): State
+	local model = Instance.new("Model")
+	model.Name = zone.Id
+	model:SetAttribute("DisplayName", zone.Name)
+
+	local ring = makePart({
+		Name = "Ring",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.3, zone.Radius * 2, zone.Radius * 2),
+		CFrame = CFrame.new(zone.Center + Vector3.new(0, 0.55, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		Material = Enum.Material.Neon,
+		Transparency = 0.82,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		Parent = model,
+	})
+
+	makePart({
+		Name = "Pole",
+		Size = Vector3.new(0.5, 20, 0.5),
+		CFrame = CFrame.new(zone.Center + Vector3.new(0, 10, 0)),
+		Color = Color3.fromRGB(90, 90, 95),
+		Material = Enum.Material.Metal,
+		Parent = model,
+	})
+
+	local flag = makePart({
+		Name = "Flag",
+		Size = Vector3.new(5, 3, 0.2),
+		CFrame = CFrame.new(zone.Center + Vector3.new(2.75, 18, 0)),
+		Material = Enum.Material.Fabric,
+		CanCollide = false,
+		Parent = model,
+	})
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "Info"
+	billboard.Size = UDim2.fromOffset(240, 78)
+	billboard.StudsOffset = Vector3.new(0, 4.5, 0)
+	billboard.MaxDistance = 260
+	billboard.Adornee = flag
+	billboard.Parent = flag
+
+	local title = makeLabel(billboard, 0, 0.4)
+	title.Text = zone.Name
+	local status = makeLabel(billboard, 0.42, 0.3)
+	status.Font = Enum.Font.Gotham
+
+	local barBack = Instance.new("Frame")
+	barBack.Size = UDim2.new(0.8, 0, 0.14, 0)
+	barBack.Position = UDim2.new(0.1, 0, 0.8, 0)
+	barBack.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+	barBack.BackgroundTransparency = 0.3
+	barBack.BorderSizePixel = 0
+	barBack.Parent = billboard
+
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.new(0, 0, 1, 0)
+	bar.BorderSizePixel = 0
+	bar.Parent = barBack
+
+	model.Parent = folder
+
+	return {
+		Zone = zone,
+		Owner = zone.StartOwner or "",
+		Capturer = "",
+		Progress = 0,
+		Contested = false,
+		Model = model,
+		Ring = ring,
+		Flag = flag,
+		Title = title,
+		Status = status,
+		Bar = bar,
+	}
+end
+
+-- Записать состояние в атрибуты (их читает интерфейс игроков) и перекрасить флаг.
+local function apply(state: State)
+	local model = state.Model
+	model:SetAttribute("Owner", state.Owner)
+	model:SetAttribute("Capturer", state.Capturer)
+	model:SetAttribute("Progress", math.floor(state.Progress))
+	model:SetAttribute("Contested", state.Contested)
+
+	local color = crewColor(state.Owner)
+	state.Ring.Color = color
+	state.Flag.Color = color
+
+	if state.Contested then
+		state.Status.Text = "ДРАКА ЗА ТОЧКУ!"
+		state.Status.TextColor3 = Color3.fromRGB(255, 90, 90)
+	elseif state.Capturer ~= "" then
+		state.Status.Text = string.format("Захватывают %s: %d%%", crewName(state.Capturer), math.floor(state.Progress))
+		state.Status.TextColor3 = crewColor(state.Capturer)
+	else
+		state.Status.Text = state.Owner ~= "" and ("Держат " .. crewName(state.Owner)) or "Ничья территория"
+		state.Status.TextColor3 = Color3.new(1, 1, 1)
+	end
+	state.Bar.Size = UDim2.new(state.Progress / 100, 0, 1, 0)
+	state.Bar.BackgroundColor3 = crewColor(state.Capturer)
+end
+
+-- Кто из районов стоит на точке: { [IdРайона] = {игроки} }.
+local function crewsInZone(zone: Config.Zone): { [string]: { Player } }
+	local result: { [string]: { Player } } = {}
+	for _, player in Players:GetPlayers() do
+		if Crews.IsInCrew(player) then
+			local character = player.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+			if humanoid and humanoid.Health > 0 and root and root:IsA("BasePart") then
+				local offset = root.Position - zone.Center
+				local flat = Vector3.new(offset.X, 0, offset.Z)
+				if flat.Magnitude <= zone.Radius and math.abs(offset.Y) < 25 then
+					local id = Crews.GetCrewId(player)
+					local list = result[id]
+					if not list then
+						list = {}
+						result[id] = list
+					end
+					table.insert(list, player)
+				end
+			end
+		end
+	end
+	return result
+end
+
+local function capture(state: State, id: string, capturers: { Player })
+	state.Owner = id
+	state.Capturer = ""
+	state.Progress = 0
+	PlayerData.NotifyAll(string.format("%s захватили: %s", crewName(id), state.Zone.Name), "capture")
+	for _, player in capturers do
+		PlayerData.AddRespect(player, Config.Territory.CaptureRespect, "захват территории")
+	end
+end
+
+local function step(state: State, dt: number)
+	local present = crewsInZone(state.Zone)
+	local ids = {}
+	for id in present do
+		table.insert(ids, id)
+	end
+	state.Contested = #ids > 1
+
+	if #ids == 1 then
+		local id = ids[1]
+		local speed = (100 / Config.Territory.CaptureTime) * (1 + 0.5 * (#present[id] - 1))
+		if id == state.Owner then
+			-- Хозяева на месте: сбивают чужой захват.
+			state.Progress = math.max(0, state.Progress - speed * dt)
+			if state.Progress == 0 then
+				state.Capturer = ""
+			end
+		elseif state.Capturer ~= "" and state.Capturer ~= id then
+			-- Сначала надо сбить прогресс другого района.
+			state.Progress = math.max(0, state.Progress - speed * dt)
+			if state.Progress == 0 then
+				state.Capturer = id
+			end
+		else
+			state.Capturer = id
+			state.Progress = math.min(100, state.Progress + speed * dt)
+			if state.Progress >= 100 then
+				capture(state, id, present[id])
+			end
+		end
+	elseif #ids == 0 then
+		state.Progress = math.max(0, state.Progress - Config.Territory.DecayPerSecond * dt)
+		if state.Progress == 0 then
+			state.Capturer = ""
+		end
+	end
+
+	apply(state)
+end
+
+local function payIncome()
+	local owned: { [string]: number } = {}
+	for _, state in states do
+		if state.Owner ~= "" then
+			owned[state.Owner] = (owned[state.Owner] or 0) + 1
+		end
+	end
+	for _, player in Players:GetPlayers() do
+		local count = owned[Crews.GetCrewId(player)]
+		if count and count > 0 then
+			PlayerData.AddRespect(
+				player,
+				count * Config.Territory.IncomeRespect,
+				string.format("территории района (%d)", count)
+			)
+		end
+	end
+end
+
+function Territory.Init()
+	local folder = Instance.new("Folder")
+	folder.Name = "Zones"
+	folder.Parent = workspace
+
+	for _, zone in Config.Zones do
+		local state = buildZone(zone, folder)
+		table.insert(states, state)
+		apply(state)
+	end
+
+	task.spawn(function()
+		local sinceIncome = 0
+		while true do
+			local dt = task.wait(1)
+			for _, state in states do
+				step(state, dt)
+			end
+			sinceIncome += dt
+			if sinceIncome >= Config.Territory.IncomeInterval then
+				sinceIncome = 0
+				payIncome()
+			end
+		end
+	end)
+end
+
+return Territory
+]]></ProtectedString></Properties></Item></Item></Item>
+<Item class="StarterPlayer" referent="RBX0000000E"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX0000000D"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="LocalScript" referent="RBX0000000C"><Properties><string name="Name">Hud</string><ProtectedString name="Source"><![CDATA[-- Интерфейс игрока: район, ранг, уважение, выбор района, территории, сообщения, нокаут.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local notifyRemote = remotes:WaitForChild("Notify") :: RemoteEvent
+local chooseCrewRemote = remotes:WaitForChild("ChooseCrew") :: RemoteEvent
+local knockbackRemote = remotes:WaitForChild("Knockback") :: RemoteEvent
+
+local FONT = Enum.Font.GothamBold
+local FONT_LIGHT = Enum.Font.Gotham
+local PANEL = Color3.fromRGB(22, 22, 26)
+local WHITE = Color3.new(1, 1, 1)
+local KIND_COLORS = {
+	info = Color3.fromRGB(235, 235, 235),
+	respect = Color3.fromRGB(150, 230, 140),
+	rank = Color3.fromRGB(255, 210, 90),
+	ko = Color3.fromRGB(255, 120, 110),
+	capture = Color3.fromRGB(255, 170, 80),
+	crew = Color3.fromRGB(150, 200, 255),
+}
+
+local function make(className: string, props: { [string]: any }, parent: Instance?): any
+	local instance = Instance.new(className)
+	for key, value in props do
+		(instance :: any)[key] = value
+	end
+	if parent then
+		instance.Parent = parent
+	end
+	return instance
+end
+
+local function corner(parent: Instance, radius: number?)
+	make("UICorner", { CornerRadius = UDim.new(0, radius or 8) }, parent)
+end
+
+local function label(parent: Instance, props: { [string]: any }): TextLabel
+	local base = {
+		BackgroundTransparency = 1,
+		Font = FONT,
+		TextColor3 = WHITE,
+		TextSize = 16,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}
+	for key, value in props do
+		base[key] = value
+	end
+	return make("TextLabel", base, parent)
+end
+
+local function bar(parent: Instance, position: UDim2, size: UDim2): Frame
+	local back = make("Frame", {
+		Position = position,
+		Size = size,
+		BackgroundColor3 = Color3.fromRGB(55, 55, 60),
+		BorderSizePixel = 0,
+	}, parent)
+	corner(back, 4)
+	local fill = make("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0 }, back)
+	corner(fill, 4)
+	return fill
+end
+
+local gui = make("ScreenGui", {
+	Name = "Ulitsa87Hud",
+	ResetOnSpawn = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+}, player:WaitForChild("PlayerGui"))
+
+-- Масштаб под размер экрана (телефон / компьютер).
+local scales: { UIScale } = {}
+local function scaled(frame: GuiObject)
+	table.insert(scales, make("UIScale", {}, frame))
+end
+local function updateScale()
+	local camera = workspace.CurrentCamera
+	local height = camera and camera.ViewportSize.Y or 800
+	for _, scale in scales do
+		scale.Scale = math.clamp(height / 820, 0.55, 1)
+	end
+end
+
+------------------------------------------------------------------ статус слева
+local status = make("Frame", {
+	Position = UDim2.fromOffset(12, 12),
+	Size = UDim2.fromOffset(270, 150),
+	BackgroundColor3 = PANEL,
+	BackgroundTransparency = 0.25,
+}, gui)
+corner(status)
+scaled(status)
+
+label(status, {
+	Text = Config.GameName,
+	Font = Enum.Font.GothamBlack,
+	TextSize = 22,
+	Position = UDim2.fromOffset(12, 8),
+	Size = UDim2.fromOffset(246, 26),
+})
+local crewLabel = label(status, { Position = UDim2.fromOffset(12, 38), Size = UDim2.fromOffset(246, 20) })
+local rankLabel = label(status, { Font = FONT_LIGHT, Position = UDim2.fromOffset(12, 60), Size = UDim2.fromOffset(246, 20) })
+local respectLabel =
+	label(status, { Font = FONT_LIGHT, TextSize = 14, Position = UDim2.fromOffset(12, 82), Size = UDim2.fromOffset(246, 18) })
+local respectBar = bar(status, UDim2.fromOffset(12, 102), UDim2.fromOffset(246, 8))
+respectBar.BackgroundColor3 = KIND_COLORS.rank
+
+local switchButton = make("TextButton", {
+	Position = UDim2.fromOffset(12, 116),
+	Size = UDim2.fromOffset(246, 26),
+	BackgroundColor3 = Color3.fromRGB(60, 60, 68),
+	Font = FONT,
+	TextSize = 15,
+	TextColor3 = WHITE,
+	Text = "Сменить район",
+}, status)
+corner(switchButton, 6)
+
+------------------------------------------------------------------ выбор района
+local crewPanel = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(440, 380),
+	BackgroundColor3 = PANEL,
+	BackgroundTransparency = 0.08,
+	Visible = false,
+}, gui)
+corner(crewPanel, 12)
+scaled(crewPanel)
+
+label(crewPanel, {
+	Text = "Выбери район",
+	Font = Enum.Font.GothamBlack,
+	TextSize = 26,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	Position = UDim2.fromOffset(0, 14),
+	Size = UDim2.new(1, 0, 0, 30),
+})
+label(crewPanel, {
+	Text = "Свои своих не бьют. Держите дворы, рынок и ДК — за каждую территорию району капает уважение.",
+	Font = FONT_LIGHT,
+	TextSize = 15,
+	TextWrapped = true,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	TextColor3 = Color3.fromRGB(200, 200, 200),
+	Position = UDim2.fromOffset(20, 48),
+	Size = UDim2.new(1, -40, 0, 40),
+})
+
+local closeButton = make("TextButton", {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -10, 0, 10),
+	Size = UDim2.fromOffset(30, 30),
+	BackgroundColor3 = Color3.fromRGB(60, 60, 68),
+	Font = FONT,
+	TextSize = 18,
+	TextColor3 = WHITE,
+	Text = "X",
+}, crewPanel)
+corner(closeButton, 6)
+
+local allCrews = table.clone(Config.Crews)
+table.insert(allCrews, Config.Loners)
+
+local crewButtons: { [string]: TextButton } = {}
+for i, crew in allCrews do
+	local button = make("TextButton", {
+		Position = UDim2.fromOffset(20, 96 + (i - 1) * 66),
+		Size = UDim2.new(1, -40, 0, 56),
+		BackgroundColor3 = crew.Color.Color:Lerp(Color3.new(0, 0, 0), 0.35),
+		AutoButtonColor = true,
+		Font = FONT,
+		TextSize = 20,
+		TextColor3 = WHITE,
+		Text = crew.Name,
+	}, crewPanel)
+	corner(button, 8)
+	crewButtons[crew.Id] = button
+	button.Activated:Connect(function()
+		chooseCrewRemote:FireServer(crew.Id)
+		crewPanel.Visible = false
+	end)
+end
+
+switchButton.Activated:Connect(function()
+	crewPanel.Visible = not crewPanel.Visible
+end)
+closeButton.Activated:Connect(function()
+	crewPanel.Visible = false
+end)
+
+------------------------------------------------------------------ территории справа
+local zonesPanel = make("Frame", {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -12, 0, 12),
+	Size = UDim2.fromOffset(230, 40 + #Config.Zones * 48),
+	BackgroundColor3 = PANEL,
+	BackgroundTransparency = 0.25,
+}, gui)
+corner(zonesPanel)
+scaled(zonesPanel)
+label(zonesPanel, {
+	Text = "Территории",
+	Font = Enum.Font.GothamBlack,
+	TextSize = 18,
+	Position = UDim2.fromOffset(12, 8),
+	Size = UDim2.fromOffset(206, 24),
+})
+
+type ZoneRow = { Status: TextLabel, Bar: Frame }
+local zoneRows: { [string]: ZoneRow } = {}
+for i, zone in Config.Zones do
+	local y = 36 + (i - 1) * 48
+	label(zonesPanel, { Text = zone.Name, TextSize = 15, Position = UDim2.fromOffset(12, y), Size = UDim2.fromOffset(206, 18) })
+	local zoneStatus =
+		label(zonesPanel, { Font = FONT_LIGHT, TextSize = 13, Position = UDim2.fromOffset(12, y + 18), Size = UDim2.fromOffset(206, 16) })
+	local zoneBar = bar(zonesPanel, UDim2.fromOffset(12, y + 36), UDim2.fromOffset(206, 5))
+	zoneRows[zone.Id] = { Status = zoneStatus, Bar = zoneBar }
+end
+
+------------------------------------------------------------------ сообщения сверху
+local feed = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 10),
+	Size = UDim2.fromOffset(520, 200),
+	BackgroundTransparency = 1,
+}, gui)
+scaled(feed)
+make("UIListLayout", {
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	SortOrder = Enum.SortOrder.LayoutOrder,
+	Padding = UDim.new(0, 4),
+}, feed)
+
+local messageCount = 0
+local function showMessage(text: string, kind: string)
+	messageCount += 1
+	local message = label(feed, {
+		Text = text,
+		TextSize = 17,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextColor3 = KIND_COLORS[kind] or WHITE,
+		TextWrapped = true,
+		BackgroundTransparency = 0.35,
+		BackgroundColor3 = PANEL,
+		Size = UDim2.fromOffset(500, 30),
+		LayoutOrder = messageCount,
+	})
+	corner(message, 6)
+
+	local messages = {}
+	for _, child in feed:GetChildren() do
+		if child:IsA("TextLabel") then
+			table.insert(messages, child)
+		end
+	end
+	if #messages > 5 then
+		table.sort(messages, function(a, b)
+			return a.LayoutOrder < b.LayoutOrder
+		end)
+		messages[1]:Destroy()
+	end
+
+	task.delay(4, function()
+		if message.Parent then
+			local tween = TweenService:Create(message, TweenInfo.new(0.6), { TextTransparency = 1, BackgroundTransparency = 1 })
+			tween:Play()
+			tween.Completed:Wait()
+			message:Destroy()
+		end
+	end)
+end
+
+notifyRemote.OnClientEvent:Connect(function(text: any, kind: any)
+	if type(text) == "string" then
+		showMessage(text, if type(kind) == "string" then kind else "info")
+	end
+end)
+
+------------------------------------------------------------------ удары и нокаут
+local flash = make("Frame", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = Color3.fromRGB(200, 20, 20),
+	BackgroundTransparency = 1,
+	ZIndex = 0,
+}, gui)
+
+local koLabel = label(gui, {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.42),
+	Size = UDim2.fromOffset(500, 140),
+	Font = Enum.Font.GothamBlack,
+	TextSize = 50,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	TextColor3 = Color3.fromRGB(255, 90, 80),
+	TextStrokeTransparency = 0.3,
+	Text = "НОКАУТ",
+	Visible = false,
+})
+scaled(koLabel)
+
+local function onCharacter(character: Model)
+	koLabel.Visible = false
+	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
+	local lastHealth = humanoid.Health
+	humanoid.HealthChanged:Connect(function(health)
+		if health < lastHealth then
+			flash.BackgroundTransparency = 0.65
+			TweenService:Create(flash, TweenInfo.new(0.35), { BackgroundTransparency = 1 }):Play()
+		end
+		lastHealth = health
+	end)
+	humanoid.Died:Connect(function()
+		koLabel.Visible = true
+		for left = Config.Combat.RespawnTime, 1, -1 do
+			if player.Character ~= character then
+				break
+			end
+			koLabel.Text = string.format("НОКАУТ\n%d", left)
+			task.wait(1)
+		end
+	end)
+end
+
+player.CharacterAdded:Connect(onCharacter)
+if player.Character then
+	task.spawn(onCharacter, player.Character)
+end
+
+knockbackRemote.OnClientEvent:Connect(function(velocity: any)
+	if typeof(velocity) ~= "Vector3" then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		root.AssemblyLinearVelocity += velocity + Vector3.new(0, 16, 0)
+	end
+end)
+
+------------------------------------------------------------------ обновление
+local function crewOf(target: Player): string
+	local team = target.Team
+	local id = team and team:GetAttribute("CrewId")
+	return if type(id) == "string" then id else Config.Loners.Id
+end
+
+local function refresh()
+	local crew = Config.GetCrew(crewOf(player)) or Config.Loners
+	crewLabel.Text = "Район: " .. crew.Name
+	crewLabel.TextColor3 = crew.Color.Color:Lerp(WHITE, 0.35)
+
+	local stats = player:FindFirstChild("leaderstats")
+	local respectValue = stats and stats:FindFirstChild("Уважение")
+	local respect = if respectValue and respectValue:IsA("IntValue") then respectValue.Value else 0
+	local index, rank = Config.GetRank(respect)
+	local nextRank = Config.Ranks[index + 1]
+	rankLabel.Text = "Ранг: " .. rank.Name
+	if nextRank then
+		respectLabel.Text = string.format("Уважение: %d / %d → %s", respect, nextRank.Min, nextRank.Name)
+		respectBar.Size = UDim2.fromScale(math.clamp((respect - rank.Min) / (nextRank.Min - rank.Min), 0, 1), 1)
+	else
+		respectLabel.Text = string.format("Уважение: %d (высший ранг)", respect)
+		respectBar.Size = UDim2.fromScale(1, 1)
+	end
+
+	local counts: { [string]: number } = {}
+	for _, other in Players:GetPlayers() do
+		local id = crewOf(other)
+		counts[id] = (counts[id] or 0) + 1
+	end
+	for _, c in allCrews do
+		crewButtons[c.Id].Text = string.format("%s  ·  игроков: %d", c.Name, counts[c.Id] or 0)
+	end
+
+	local zonesFolder = workspace:FindFirstChild("Zones")
+	for _, zone in Config.Zones do
+		local row = zoneRows[zone.Id]
+		local zoneModel = zonesFolder and zonesFolder:FindFirstChild(zone.Id)
+		if zoneModel then
+			local owner = Config.GetCrew(zoneModel:GetAttribute("Owner"))
+			local capturer = Config.GetCrew(zoneModel:GetAttribute("Capturer"))
+			local progress = zoneModel:GetAttribute("Progress") or 0
+			if zoneModel:GetAttribute("Contested") then
+				row.Status.Text = "Драка за точку!"
+				row.Status.TextColor3 = KIND_COLORS.ko
+			elseif capturer then
+				row.Status.Text = string.format("Захватывают %s: %d%%", capturer.Name, progress)
+				row.Status.TextColor3 = capturer.Color.Color:Lerp(WHITE, 0.3)
+			elseif owner then
+				row.Status.Text = "Держат " .. owner.Name
+				row.Status.TextColor3 = owner.Color.Color:Lerp(WHITE, 0.3)
+			else
+				row.Status.Text = "Ничья"
+				row.Status.TextColor3 = Color3.fromRGB(190, 190, 190)
+			end
+			row.Bar.Size = UDim2.fromScale(progress / 100, 1)
+			row.Bar.BackgroundColor3 = if capturer then capturer.Color.Color else WHITE
+		end
+	end
+end
+
+updateScale()
+task.spawn(function()
+	while true do
+		updateScale()
+		refresh()
+		task.wait(0.3)
+	end
+end)
+
+task.delay(1.5, function()
+	crewPanel.Visible = true
+end)
+]]></ProtectedString></Properties></Item></Item></Item>
+</roblox>
