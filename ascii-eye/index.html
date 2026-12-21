@@ -1,0 +1,1317 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASCII Eye</title>
+<style>
+  /* Чёрный фон на весь экран, никаких полос прокрутки и отступов. */
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #000;
+  }
+  canvas {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    background: #000;
+  }
+</style>
+</head>
+<body>
+<canvas id="eye"></canvas>
+<script>
+/*
+ * ASCII-глаз: живые обои.
+ *
+ * Как это устроено (три прохода на видеокарте, всё рисуется в один <canvas>):
+ *
+ *   1. «Картинка глаза». Для каждой точки экрана формулы считают, что там находится:
+ *      кожа века, белок, радужка, зрачок, блик, ресница. Получается цвет и «плотность»
+ *      (насколько густым должен быть символ). Считается не попиксельно, а 2×3 точки
+ *      на каждую клетку символа — этого хватает, чтобы понять форму внутри клетки.
+ *
+ *   2. «Перевод в ASCII». Для каждой клетки шесть значений плотности сравниваются
+ *      с «формой» каждого символа (сколько чернил у символа в каждой из 6 зон клетки).
+ *      Выбирается самый похожий символ: так на краях радужки и век появляются
+ *      «/», «\», «_», «(», а в ровных местах — «@», «#», «%». Символ прошлого кадра
+ *      получает небольшую фору, поэтому символы меняются вслед за картинкой,
+ *      а не мерцают без причины.
+ *
+ *   3. «Вывод на экран». Символ берётся из заранее нарисованного атласа шрифта
+ *      и окрашивается в цвет клетки. Каждый символ слегка дрожит.
+ *
+ * Никаких картинок, библиотек и сетевых запросов: глаз полностью математический.
+ */
+(function () {
+'use strict';
+
+/* =====================================================================
+ *  НАСТРОЙКИ. Можно менять здесь или через адрес: index.html?rows=120&fps=30
+ * ===================================================================== */
+const CONFIG = {
+  rows: 96,            // строк символов по высоте экрана: больше — мельче и детальнее
+  eyeWidth: 0.88,      // ширина глаза (от уголка до уголка) в долях ширины экрана
+  fps: 60,             // ограничение частоты кадров (30 экономит ещё больше энергии)
+  font: 'Consolas, "Cascadia Mono", "Lucida Console", "DejaVu Sans Mono", "Liberation Mono", "Courier New", monospace',
+  fontWeight: 'bold',  // жирный шрифт даёт более плотную, «сочную» картинку
+  brightness: 1.0,     // общая яркость символов
+  contrast: 2.0,       // резкость формы символов: 1 — мягко, 3 — графично
+  dither: 0.2,         // шум формы: символы в ровных местах не повторяются рядами
+  variety: 0.12,       // разнообразие среди почти одинаковых по плотности символов
+  stability: 0.5,      // устойчивость символов: 0 — сильно мерцают, 1 — меняются только с картинкой
+  jitter: 0.5,         // дрожание символов, пикселей (для 1080p, на 4K масштабируется)
+  skin: 1.0,           // видимость кожи век вокруг глаза: 0 — только сам глаз
+  lashes: 1.0,         // видимость ресниц: 0 — без ресниц
+  followMouse: true,   // следить взглядом за курсором и реагировать зрачком
+  blinkMin: 2.2,       // самый короткий интервал между морганиями, с
+  blinkMax: 7.0,       // самый длинный интервал, с
+};
+
+// Эти настройки меняют сетку символов: после них всё раскладывается заново.
+const LAYOUT_KEYS = { rows: 1, eyeWidth: 1, font: 1, fontWeight: 1 };
+let needLayout = true;
+
+// Применить одну настройку (из адреса страницы, Wallpaper Engine или Lively).
+function setOption(k, v) {
+  if (!Object.prototype.hasOwnProperty.call(CONFIG, k) || v == null) return;
+  if (typeof CONFIG[k] === 'number') {
+    const n = parseFloat(v);
+    if (!isFinite(n)) return;
+    CONFIG[k] = n;
+  } else if (typeof CONFIG[k] === 'boolean') {
+    CONFIG[k] = !(v === false || v === 0 || v === '0' || v === 'false');
+  } else {
+    CONFIG[k] = String(v);
+  }
+  if (LAYOUT_KEYS[k]) needLayout = true;
+}
+
+(function applyUrlParams() {
+  const q = new URLSearchParams(location.search);
+  q.forEach(function (v, k) { setOption(k, v); });
+})();
+
+/*
+ * Wallpaper Engine: общий лимит FPS из его настроек и, по желанию, свои свойства
+ * в редакторе обоев с теми же именами, что в CONFIG (например, слайдер «rows»).
+ */
+window.wallpaperPropertyListener = {
+  applyGeneralProperties: function (props) {
+    if (props && props.fps) setOption('fps', props.fps);
+  },
+  applyUserProperties: function (props) {
+    if (!props) return;
+    Object.keys(props).forEach(function (k) {
+      if (props[k] && 'value' in props[k]) setOption(k, props[k].value);
+    });
+  },
+};
+
+/* Lively Wallpaper: свойства из LivelyProperties.json с теми же именами, что в CONFIG. */
+window.livelyPropertyListener = function (name, val) {
+  setOption(name, val);
+};
+
+/* =====================================================================
+ *  ШЕЙДЕРЫ
+ * ===================================================================== */
+
+/* Один треугольник на весь экран: годится для всех трёх проходов. */
+const VERT = `
+attribute vec2 aPos;
+void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
+`;
+
+/* Общие функции: хэши и шумы. */
+const COMMON = `
+precision highp float;
+
+float sq(float x) { return x * x; }
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+vec2 hash22(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
+}
+vec4 hash42(vec2 p) {
+  vec4 p4 = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099));
+  p4 += dot(p4, p4.wzxy + 33.33);
+  return fract((p4.xxyz + p4.yzzw) * p4.zywx);
+}
+// Гладкий шум значений.
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash12(i), b = hash12(i + vec2(1.0, 0.0));
+  float c = hash12(i + vec2(0.0, 1.0)), d = hash12(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+// Тот же шум, но замкнутый по x с периодом P: нужен для узоров «по кругу» радужки без шва.
+float pnoise(vec2 p, float P) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float x0 = mod(i.x, P), x1 = mod(i.x + 1.0, P);
+  float a = hash12(vec2(x0, i.y)), b = hash12(vec2(x1, i.y));
+  float c = hash12(vec2(x0, i.y + 1.0)), d = hash12(vec2(x1, i.y + 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+`;
+
+/*
+ * ПРОХОД 1. Математическая модель глаза.
+ * Система координат глаза: x от -1 (внутренний уголок, у носа) до +1 (внешний уголок),
+ * y вверх, единица = половина ширины глаза.
+ * Выход: rgb — цвет символа, a — плотность символа (0 — пусто, 1 — самый густой).
+ */
+const EYE_FS = COMMON + `
+uniform vec2  uTexel;      // размер одной точки картинки в пикселях экрана
+uniform vec2  uOrigin;     // левый нижний угол сетки символов, пиксели
+uniform vec2  uCenter;     // центр глаза, пиксели
+uniform float uScale;      // пикселей на единицу глаза
+uniform float uTime;
+uniform vec3  uEx;         // базис глазного яблока (поворот взгляда)
+uniform vec3  uEy;
+uniform vec3  uEz;         // направление взгляда
+uniform float uPupil;      // радиус зрачка в долях радиуса радужки
+uniform float uBlinkU;     // закрытие верхнего века 0..1
+uniform float uBlinkL;     // закрытие нижнего века 0..1
+uniform float uLidU;       // подъём верхнего века (взгляд вверх, удивление, прищур)
+uniform float uLidL;       // подъём нижнего века
+uniform float uIrisX;      // x центра радужки: веко «обтекает» выпуклую роговицу
+uniform float uLashOrient; // проекция ресниц: +1 смотрят вверх, -1 свисают вниз
+uniform vec2  uHi1;        // главный блик (окно)
+uniform vec2  uHi2;        // второй, маленький блик
+uniform vec3  uHi3;        // отражение курсора: xy — где, z — яркость
+uniform float uSkin;
+uniform float uLashes;
+
+const float IRIS_R = 0.385;   // радиус радужки
+const float BALL_Y = -0.015;  // высота центра глазного яблока
+const float IRIS_D = 0.665;   // от центра яблока до плоскости радужки
+const float CLOSE_MIX = 0.24; // где смыкаются веки: 0 — у нижнего, 1 — у верхнего
+const vec3  LIGHT = vec3(-0.4206, 0.5507, 0.7210); // свет сверху-слева-спереди
+
+// Колокол u^a (1-u)^b с максимумом 1: из него сделаны изгибы век.
+float bump(float u, float a, float b) {
+  u = clamp(u, 0.0, 1.0);
+  float m = a / (a + b);
+  return pow(u, a) * pow(1.0 - u, b) / (pow(m, a) * pow(1.0 - m, b));
+}
+
+// Линия между уголками: внешний уголок чуть выше внутреннего.
+float cornerY(float x) { return mix(-0.035, 0.045, clamp(x * 0.5 + 0.5, 0.0, 1.0)); }
+
+// Верхнее веко открытого глаза: круто поднимается от внутреннего уголка,
+// высшая точка чуть ближе к носу, полого спускается к внешнему уголку.
+float upperOpen(float x) {
+  float u = clamp(x * 0.5 + 0.5, 0.0, 1.0);
+  float drape = 0.03 * exp(-sq((x - uIrisX) / 0.40)) * 4.0 * u * (1.0 - u);
+  return cornerY(x) + (0.335 + uLidU) * bump(u, 0.70, 0.95) + drape;
+}
+// Нижнее веко: более плоское, самая низкая точка ближе к виску.
+float lowerOpen(float x) {
+  float u = clamp(x * 0.5 + 0.5, 0.0, 1.0);
+  float drape = 0.014 * exp(-sq((x - uIrisX) / 0.45)) * 4.0 * u * (1.0 - u);
+  return cornerY(x) - (0.355 - uLidL) * bump(u, 1.05, 0.85) - drape;
+}
+// Положение обоих век с учётом моргания (x — верхнее, y — нижнее).
+vec2 lidPair(float x) {
+  float uo = upperOpen(x);
+  float lo = lowerOpen(x);
+  float c = mix(lo, uo, CLOSE_MIX);
+  return vec2(mix(uo, c, uBlinkU), mix(lo, c, uBlinkL));
+}
+
+// Физический цвет -> цвет символа и плотность символа.
+// Яркость передаётся и густотой символа, и его цветом; norm решает, насколько
+// цвет «вытягивается» к полной яркости (больше — светлее и насыщеннее).
+void toGlyph(vec3 c, float norm, out vec3 gc, out float dens) {
+  float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  dens = pow(clamp(lum, 0.0, 1.0), 0.7);
+  gc = c * pow(max(lum, 0.02), -norm);
+}
+
+float roundBox(vec2 d, vec2 halfSize, float r) {
+  vec2 q = abs(d) - halfSize + r;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+// Тонкие извилистые сосуды: линии уровня шума.
+float veins(vec2 p) {
+  vec2 q = vec2(p.x * 4.2, p.y * 10.0);
+  q += 0.7 * vec2(vnoise(q * 0.6 + 3.1), vnoise(q * 0.6 + 8.7));
+  float n1 = abs(vnoise(q) - 0.5);
+  float n2 = abs(vnoise(q * 2.2 + 5.3) - 0.5);
+  return clamp((1.0 - smoothstep(0.0, 0.04, n1)) + 0.6 * (1.0 - smoothstep(0.0, 0.03, n2)), 0.0, 1.0);
+}
+
+// Радужка в её собственных координатах (ip: 1.0 = край радужки).
+vec3 irisColor(vec2 ip, float ir) {
+  float ang = atan(ip.y, ip.x) / 6.2831853 + 0.5;          // 0..1 по кругу
+  float pr = uPupil;
+  float s = clamp((ir - pr) / (1.0 - pr), 0.0, 1.0);        // 0 у зрачка .. 1 у края
+  // Волокна стромы: шум, сильно вытянутый вдоль радиуса. Когда зрачок
+  // расширяется или сужается, волокна растягиваются вместе с ним.
+  float wob = (vnoise(vec2(s * 6.0, ang * 24.0)) - 0.5) * 0.02;
+  float a2 = ang + wob;
+  float f1 = pnoise(vec2(a2 * 110.0, s * 2.6), 110.0);
+  float f2 = pnoise(vec2(a2 * 64.0, s * 4.5 + 11.0), 64.0);
+  float f3 = pnoise(vec2(a2 * 28.0, s * 1.4 + 5.0), 28.0);
+  float fib = smoothstep(0.34, 0.68, f1 * 0.5 + f2 * 0.3 + f3 * 0.2);
+  // Воротничок (коллоретка): зубчатая граница светлой золотистой зоны у зрачка.
+  float sc = 0.32 + 0.08 * (pnoise(vec2(ang * 18.0, 0.5), 18.0) - 0.5)
+                  + 0.04 * (pnoise(vec2(ang * 41.0, 2.5), 41.0) - 0.5);
+  float inner = 1.0 - smoothstep(sc - 0.04, sc + 0.05, s);
+  float ridge = exp(-sq((s - sc) / 0.035));
+  vec3 cIn  = mix(vec3(0.50, 0.29, 0.09), vec3(0.97, 0.74, 0.36), fib);   // янтарь, золото
+  vec3 cOut = mix(vec3(0.15, 0.075, 0.03), vec3(0.64, 0.39, 0.16), fib);  // карий
+  vec3 c = mix(cOut, cIn, inner);
+  c += vec3(0.50, 0.33, 0.12) * ridge * (0.3 + 0.6 * f2);
+  // Крипты: тёмные лакуны сразу за воротничком.
+  float cr = pnoise(vec2(a2 * 34.0, s * 5.0 + 20.0), 34.0);
+  float crypt = smoothstep(0.64, 0.82, cr) * smoothstep(sc, sc + 0.08, s) * (1.0 - smoothstep(0.5, 0.78, s));
+  c *= 1.0 - 0.65 * crypt;
+  // Контракционные борозды: прерывистые концентрические кольца у края.
+  float furrow = 0.0;
+  for (int k = 0; k < 3; k++) {
+    float fk = float(k);
+    float rk = 0.64 + fk * 0.1 + 0.02 * (pnoise(vec2(ang * 10.0, fk * 3.0), 10.0) - 0.5);
+    float arc = smoothstep(0.3, 0.65, pnoise(vec2(ang * 7.0, fk * 5.0 + 1.0), 7.0));
+    furrow += exp(-sq((s - rk) / 0.013)) * arc;
+  }
+  c *= 1.0 - 0.5 * clamp(furrow, 0.0, 1.0);
+  // Золотистые вкрапления.
+  vec2 fc = vec2(a2 * 30.0, s * 7.0);
+  vec2 fi = floor(fc);
+  vec2 fh = hash22(vec2(mod(fi.x, 30.0), fi.y) + 3.7);
+  vec2 fr = fract(fc) - 0.5 - (fh - 0.5) * 0.5;
+  float fleck = step(0.8, fh.x) * (1.0 - smoothstep(0.12, 0.3, length(fr * vec2(1.0, 0.7))));
+  c = mix(c, vec3(1.0, 0.78, 0.36), fleck * 0.55 * step(sc + 0.04, s));
+  // Тёмное лимбальное кольцо по краю и пигментная кайма у зрачка.
+  c *= mix(1.0, 0.14, smoothstep(0.78, 1.0, s));
+  c = mix(c, vec3(0.08, 0.04, 0.02), (1.0 - smoothstep(0.0, 0.07, s)) * 0.85);
+  return c;
+}
+
+// Глазное яблоко: белок, радужка, зрачок, роговица, слеза, слёзное мясцо, блики.
+void eyeball(vec2 p, float dU, float dL, float aa, out vec3 gc, out float dens) {
+  // --- белок ---
+  vec2 q = vec2(p.x, p.y - BALL_Y);
+  vec3 nrm = normalize(vec3(q * 0.9, sqrt(max(1.3 - dot(q, q), 0.03))));
+  float diff = max(dot(nrm, LIGHT), 0.0);
+  float edge = smoothstep(0.55, 1.05, length(q * vec2(1.0, 1.25)));
+  float medial = smoothstep(0.5, 0.98, -p.x);
+  float lateral = smoothstep(0.62, 1.0, p.x);
+  vec3 scl = mix(vec3(0.95, 0.93, 0.90), vec3(0.95, 0.60, 0.55), clamp(0.7 * medial + 0.5 * lateral, 0.0, 1.0));
+  float vAmt = 0.22 + 0.8 * max(medial, lateral) + 0.3 * (1.0 - smoothstep(0.0, 0.08, min(dU, dL)));
+  vAmt *= smoothstep(0.42, 0.6, abs(p.x - uIrisX));    // к радужке сосуды исчезают
+  scl = mix(scl, vec3(0.85, 0.16, 0.12), clamp(veins(p) * vAmt, 0.0, 0.9));
+  // Тень от верхнего века и ресниц, затенение у нижнего века.
+  float shU = mix(0.3, 1.0, smoothstep(0.0, 0.11, dU));
+  float shL = mix(0.6, 1.0, smoothstep(0.0, 0.045, dL));
+  float lidShade = shU * shL;
+  vec3 c = scl * (0.72 + 0.34 * diff) * (1.0 - 0.55 * edge) * lidShade;
+  vec3 sclG; float sclD;
+  toGlyph(c, 0.55, sclG, sclD);
+
+  gc = sclG;
+  dens = sclD;
+
+  // --- слёзное мясцо и полулунная складка во внутреннем уголке ---
+  vec2 cp = (p - vec2(-0.935, cornerY(-0.935) + 0.006)) / vec2(0.085, 0.07);
+  float car = 1.0 - smoothstep(0.5, 1.0, length(cp));
+  if (car > 0.0) {
+    vec3 carC = mix(vec3(0.58, 0.18, 0.18), vec3(0.92, 0.50, 0.48), vnoise(p * 80.0)) * (0.55 + 0.45 * diff);
+    carC += smoothstep(0.8, 0.95, vnoise(p * 60.0 + 3.0)) * 0.7;
+    vec3 g; float d;
+    toGlyph(carC, 0.45, g, d);
+    gc = mix(gc, g, car);
+    dens = mix(dens, d, car);
+  }
+  float plica = exp(-sq((p.x + 0.83 + 1.5 * sq(p.y - BALL_Y)) / 0.02)) * (1.0 - smoothstep(0.04, 0.14, abs(p.y)));
+  gc = mix(gc, vec3(0.95, 0.62, 0.56), plica * 0.5);
+
+  // --- радужка: плоский диск за роговицей, поворачивается вместе со взглядом ---
+  vec3 C = vec3(0.0, BALL_Y, 0.0) + IRIS_D * uEz;
+  vec2 w2 = p - C.xy;
+  vec3 w = vec3(w2, -(w2.x * uEz.x + w2.y * uEz.y) / uEz.z);
+  vec2 ip = vec2(dot(w, uEx), dot(w, uEy)) / IRIS_R;
+  float ir = length(ip);
+  if (ir < 1.15) {
+    float irisM = 1.0 - smoothstep(0.965, 1.035, ir);
+    vec3 ic = irisColor(ip, ir);
+    // Свет проходит сквозь роговицу и собирается на стороне, противоположной блику.
+    float glow = 0.85 + 0.6 * smoothstep(-0.7, 0.95, dot(ip, vec2(0.62, -0.78)));
+    ic *= glow * mix(1.0, lidShade, 0.6);
+    // Роговица: слабое отражение неба в верхней части.
+    ic += vec3(0.80, 0.86, 0.95) * smoothstep(0.25, 1.0, dot(ip, vec2(-0.6, 0.8))) * 0.05 * shU;
+    vec3 g; float d;
+    toGlyph(ic, 0.3, g, d);
+    gc = mix(gc, g, irisM);
+    dens = mix(dens, d, irisM);
+    // Зрачок: почти круг с едва заметной неровностью края.
+    float ang = atan(ip.y, ip.x);
+    float pr = uPupil * (1.0 + 0.012 * sin(ang * 5.0 + 1.3) + 0.008 * sin(ang * 11.0 + 0.4));
+    float aaI = aa / IRIS_R;
+    float pupil = 1.0 - smoothstep(pr - aaI, pr + aaI, ir);
+    dens *= 1.0 - pupil;
+  }
+
+  // --- слёзный мениск: влажная блестящая полоска над нижним веком ---
+  float tear = exp(-sq((dL - 0.009) / 0.006)) * (1.0 - smoothstep(0.75, 0.98, abs(p.x)));
+  tear *= 0.35 + 0.65 * vnoise(vec2(p.x * 32.0 + uTime * 0.12, 5.0));
+  gc = mix(gc, vec3(0.95, 0.96, 1.0), tear * 0.7);
+  dens = max(dens, tear * 0.75);
+
+  // --- блики на роговице: всегда чисто белые и самые плотные символы ---
+  // Видны только на самой роговице (над радужкой и зрачком).
+  vec2 hd = p - uHi1;
+  hd = vec2(0.96 * hd.x + 0.28 * hd.y, -0.28 * hd.x + 0.96 * hd.y);
+  float hi = 1.0 - smoothstep(-0.5 * aa, 0.8 * aa, roundBox(hd, vec2(0.036, 0.046), 0.02));
+  hi = max(hi, 0.85 * (1.0 - smoothstep(0.011 - 0.5 * aa, 0.011 + 0.8 * aa, length(p - uHi2))));
+  hi = max(hi, uHi3.z * (1.0 - smoothstep(0.009 - 0.5 * aa, 0.009 + 0.8 * aa, length(p - uHi3.xy))));
+  hi *= 1.0 - smoothstep(0.97, 1.06, ir);
+  gc = mix(gc, vec3(1.0), hi);
+  dens = max(dens, hi);
+}
+
+// Кожа вокруг глаза: только узкая полоса — верхнее веко до складки и чуть ниже нижнего века.
+// Дальше сразу чёрный фон.
+void skin(vec2 p, float yU, float yL, float openU, out vec3 gc, out float dens) {
+  float u = clamp(p.x * 0.5 + 0.5, 0.0, 1.0);
+  float creaseH = 0.085 + 0.07 * bump(u, 0.9, 1.0);
+  float travel = max(openU - yU, 0.0);                 // насколько опустилось веко
+  float yCr = openU + creaseH - 0.3 * travel;           // складка тоже немного опускается
+  float above = p.y - yU;
+  float below = yL - p.y;
+  float v = above / max(yCr - yU, 0.02);                // 0 у ресниц .. 1 у складки
+  // подвижная часть верхнего века: выпуклая, светлее посередине
+  float tars = (0.35 + 0.65 * pow(sin(3.14159 * clamp(v, 0.0, 1.0)), 0.6)) * step(0.0, above) * (1.0 - smoothstep(0.86, 1.0, v));
+  // кожа над складкой быстро уходит в темноту
+  float dc = p.y - yCr;
+  float fold = smoothstep(0.0, 0.03, dc) * exp(-max(dc, 0.0) / 0.05);
+  // нижнее веко
+  float low = smoothstep(0.0, 0.02, below) * exp(-max(below, 0.0) / 0.05);
+  float b = tars + 0.6 * fold + 0.8 * low;
+  // Часть века, которая при моргании наползла на глазное яблоко, повторяет его выпуклость.
+  float over = smoothstep(0.0, 0.03, openU - p.y) * step(0.0, above);
+  if (over > 0.0) {
+    vec2 q = vec2(p.x, p.y - BALL_Y);
+    vec3 nrm = normalize(vec3(q * 0.9, sqrt(max(1.3 - dot(q, q), 0.03))));
+    float dome = (0.5 + 0.6 * max(dot(nrm, LIGHT), 0.0)) * (1.0 - 0.7 * smoothstep(0.45, 1.05, length(q * vec2(1.0, 1.25))));
+    b = mix(b, max(b, 2.4 * dome * (0.5 + 0.5 * smoothstep(0.0, 0.07, above))), over);
+  }
+  float side = 1.0 - smoothstep(0.9, 1.1, abs(p.x));
+  float pores = 0.85 + 0.3 * vnoise(p * 70.0);
+  float wrinkle = 1.0 - 0.3 * smoothstep(0.55, 0.85, vnoise(vec2(p.x * 8.0, v * 12.0)));
+  float redness = clamp(smoothstep(0.55, 1.0, abs(p.x)) * 0.9 + 0.5 * exp(-max(max(above, below), 0.0) / 0.03), 0.0, 1.0);
+  vec3 sk = mix(vec3(0.70, 0.43, 0.35), vec3(0.84, 0.36, 0.30), redness);
+  toGlyph(sk * b * pores * wrinkle * side * uSkin * 0.17, 0.5, gc, dens);
+}
+
+// Верхние ресницы. Возвращает покрытие, в tone — яркость вдоль ресницы.
+float upperLashes(vec2 p, float aa, out float tone) {
+  const float N = 38.0;
+  tone = 0.0;
+  float lo = uLashOrient;
+  float h0 = p.y - lidPair(p.x).x;
+  if (h0 * sign(lo + 1e-4) < -0.03 || abs(h0) > 0.26) return 0.0;
+  // Оценка: из какой точки века растёт ресница, проходящая через p.
+  float t0 = clamp(p.x * 0.5 + 0.5, 0.0, 1.0);
+  float lean0 = mix(-0.65, 1.0, t0);
+  float k = abs(lo) > 0.25 ? sin(lean0) / (cos(lean0) * lo) : 0.0;
+  float xb = p.x - h0 * k;
+  xb = p.x - (p.y - lidPair(xb).x) * k;
+  float k0 = floor((xb * 0.5 + 0.5) * N);
+  float cov = 0.0;
+  for (int j = -2; j <= 2; j++) {
+    float ki = k0 + float(j);
+    if (ki < 0.0 || ki >= N) continue;
+    vec4 r = hash42(vec2(ki, 7.13));
+    if (fract(r.w * 7.31) < 0.12) continue;             // естественные промежутки
+    float t = (ki + 0.5 + (r.x - 0.5) * 0.8) / N;
+    if (t < 0.06 || t > 0.985) continue;
+    float bx = t * 2.0 - 1.0;
+    vec2 B = vec2(bx, lidPair(bx).x);
+    float lean = mix(-0.65, 1.0, t) + (r.y - 0.5) * 0.35;
+    vec2 d = vec2(sin(lean), cos(lean) * lo);           // ресница в проекции на экран
+    float dl = length(d);
+    vec2 dn = d / dl;
+    vec2 pn = vec2(dn.y, -dn.x) * (lo >= 0.0 ? 1.0 : -1.0);
+    float len = (0.045 + 0.13 * bump(t, 1.6, 0.9)) * (0.75 + 0.5 * r.z) * dl;
+    vec2 v = p - B;
+    float along = dot(v, dn);
+    float al = along / len;
+    if (al < -0.02 || al > 1.0) continue;
+    float bend = (0.15 + 0.25 * r.w) * (t - 0.35) * 2.0; // изгиб наружу
+    float across = dot(v, pn) - bend / len * along * along;
+    float wdt = mix(0.0048, 0.0016, al);
+    float c1 = (1.0 - smoothstep(wdt - 0.5 * aa, wdt + 0.5 * aa, abs(across))) * clamp(2.0 * wdt / aa + 0.2, 0.0, 1.0);
+    if (c1 > cov) { cov = c1; tone = mix(1.0, 0.45, al) * (0.8 + 0.4 * r.w); }
+  }
+  return cov;
+}
+
+// Нижние ресницы: короче, реже, смотрят вниз и наружу.
+float lowerLashes(vec2 p, float aa, out float tone) {
+  const float N = 46.0;
+  tone = 0.0;
+  float h0 = lidPair(p.x).y - p.y;
+  if (h0 < -0.02 || h0 > 0.12) return 0.0;
+  float t0 = clamp(p.x * 0.5 + 0.5, 0.0, 1.0);
+  float xb = p.x - h0 * tan(mix(-0.5, 0.9, t0)) / 0.85;
+  float k0 = floor((xb * 0.5 + 0.5) * N);
+  float cov = 0.0;
+  for (int j = -1; j <= 1; j++) {
+    float ki = k0 + float(j);
+    if (ki < 0.0 || ki >= N) continue;
+    vec4 r = hash42(vec2(ki, 3.71));
+    if (r.w < 0.3) continue;
+    float t = (ki + 0.5 + (r.x - 0.5) * 0.8) / N;
+    if (t < 0.18 || t > 0.95) continue;
+    float bx = t * 2.0 - 1.0;
+    vec2 B = vec2(bx, lidPair(bx).y);
+    float lean = mix(-0.5, 0.9, t) + (r.y - 0.5) * 0.3;
+    vec2 dn = normalize(vec2(sin(lean), -cos(lean) * 0.85));
+    float len = (0.035 + 0.05 * bump(t, 1.5, 1.0)) * (0.7 + 0.6 * r.z);
+    vec2 v = p - B;
+    float along = dot(v, dn);
+    float al = along / len;
+    if (al < -0.02 || al > 1.0) continue;
+    float bend = (0.1 + 0.2 * r.y) * (t - 0.45) * 2.0;
+    vec2 pn = vec2(-dn.y, dn.x);
+    float across = dot(v, pn) - bend / len * along * along;
+    float wdt = mix(0.0032, 0.0010, al);
+    float c1 = (1.0 - smoothstep(wdt - 0.5 * aa, wdt + 0.5 * aa, abs(across))) * clamp(2.0 * wdt / aa + 0.2, 0.0, 1.0);
+    if (c1 > cov) { cov = c1; tone = mix(0.9, 0.45, al); }
+  }
+  return cov;
+}
+
+void main() {
+  vec2 px = uOrigin + gl_FragCoord.xy * uTexel;
+  vec2 p = (px - uCenter) / uScale;
+  float aa = max(uTexel.x, uTexel.y) / uScale;   // размер точки картинки в единицах глаза
+
+  // Далеко от глаза — сразу чёрный фон, ничего не считаем.
+  if (sq(p.x / 1.22) + sq(p.y / (p.y > 0.0 ? 0.82 : 0.64)) > 1.0) {
+    gl_FragColor = vec4(0.0);
+    return;
+  }
+
+  // --- веки и расстояния до их краёв ---
+  float openU = upperOpen(p.x);
+  float openL = lowerOpen(p.x);
+  float cl = mix(openL, openU, CLOSE_MIX);
+  float yU = mix(openU, cl, uBlinkU);
+  float yL = mix(openL, cl, uBlinkL);
+  const float E = 0.004;
+  vec2 la = lidPair(p.x - E);
+  vec2 lb = lidPair(p.x + E);
+  vec2 sl = (lb - la) / (2.0 * E);
+  float dU = (yU - p.y) / sqrt(1.0 + sl.x * sl.x);  // > 0 ниже верхнего века
+  float dL = (p.y - yL) / sqrt(1.0 + sl.y * sl.y);  // > 0 выше нижнего века
+  float open = smoothstep(-0.5 * aa, 0.5 * aa, min(dU, dL));
+
+  // --- слои снизу вверх ---
+  vec3 col; float dens;
+  skin(p, yU, yL, openU, col, dens);
+
+  if (open > 0.0) {
+    vec3 ec; float ed;
+    eyeball(p, dU, dL, aa, ec, ed);
+    col = mix(col, ec, open);
+    dens = mix(dens, ed, open);
+  }
+
+  float u = clamp(p.x * 0.5 + 0.5, 0.0, 1.0);
+  // Край верхнего века: плотный тёмный ряд символов (корни ресниц) — контур глаза.
+  float th = 0.016 + 0.016 * bump(u, 0.9, 1.0);
+  float bandU = (1.0 - smoothstep(0.5 * th, 0.5 * th + aa, abs(-dU - 0.32 * th))) * (1.0 - smoothstep(0.95, 1.01, abs(p.x)));
+  col = mix(col, vec3(0.64, 0.52, 0.47) * (0.85 + 0.3 * vnoise(vec2(p.x * 60.0, 1.0))), bandU);
+  dens = mix(dens, 0.78 + 0.15 * vnoise(vec2(p.x * 45.0, 3.0)), bandU);
+  // Край нижнего века: влажная розоватая кромка.
+  float thL = 0.012 * (0.55 + 0.45 * bump(u, 1.0, 0.9));
+  float bandL = (1.0 - smoothstep(0.5 * thL, 0.5 * thL + aa, abs(-dL - 0.3 * thL))) * (1.0 - smoothstep(0.88, 0.99, abs(p.x)));
+  col = mix(col, vec3(0.92, 0.60, 0.54), bandL * 0.9);
+  dens = mix(dens, 0.62, bandL * 0.9);
+
+  // --- ресницы ---
+  if (uLashes > 0.0) {
+    float tone;
+    float lu = upperLashes(p, aa, tone) * uLashes;
+    col = mix(col, vec3(0.66, 0.57, 0.52) * (0.55 + 0.45 * tone), lu);
+    dens = mix(dens, 0.75 * tone, lu);
+    float ll = lowerLashes(p, aa, tone) * uLashes;
+    col = mix(col, vec3(0.66, 0.57, 0.52) * (0.55 + 0.45 * tone), ll);
+    dens = mix(dens, 0.6 * tone, ll);
+  }
+
+  // --- медленная «зернистость»: символы на границах плотности понемногу меняются ---
+  dens += 0.035 * (vnoise(gl_FragCoord.xy * 0.45 + vec2(uTime * 0.9, -uTime * 0.6)) - 0.5) * smoothstep(0.03, 0.15, dens);
+
+  gl_FragColor = vec4(col, clamp(dens, 0.0, 1.0));
+}
+`;
+
+/*
+ * ПРОХОД 2. Выбор символа для каждой клетки по «вектору формы».
+ * Выход: rgb — цвет символа, a — номер символа в атласе (номер / 255).
+ */
+const ASCII_FS = COMMON + `
+uniform sampler2D uImg;     // картинка глаза: 2×3 точки на клетку
+uniform sampler2D uShapes;  // формы символов: 6 чисел и средняя плотность на символ
+uniform sampler2D uPrev;    // символы прошлого кадра
+uniform vec2  uImgRes;
+uniform vec2  uGrid;        // число колонок и строк
+uniform float uGlyphs;
+uniform float uContrast;
+uniform float uDither;
+uniform float uVariety;
+uniform float uStick;
+uniform float uTime;
+#define MAXG 128
+
+void main() {
+  vec2 cell = floor(gl_FragCoord.xy);
+  float prev = floor(texture2D(uPrev, (cell + 0.5) / uGrid).a * 255.0 + 0.5);
+  vec2 b = cell * vec2(2.0, 3.0) + 0.5;
+  vec4 s0 = texture2D(uImg, (b + vec2(0.0, 2.0)) / uImgRes); // верх-лево
+  vec4 s1 = texture2D(uImg, (b + vec2(1.0, 2.0)) / uImgRes); // верх-право
+  vec4 s2 = texture2D(uImg, (b + vec2(0.0, 1.0)) / uImgRes); // середина-лево
+  vec4 s3 = texture2D(uImg, (b + vec2(1.0, 1.0)) / uImgRes); // середина-право
+  vec4 s4 = texture2D(uImg, (b + vec2(0.0, 0.0)) / uImgRes); // низ-лево
+  vec4 s5 = texture2D(uImg, (b + vec2(1.0, 0.0)) / uImgRes); // низ-право
+  vec4 va = vec4(s0.a, s1.a, s2.a, s3.a);
+  vec2 vb = vec2(s4.a, s5.a);
+  float m = max(max(max(va.x, va.y), max(va.z, va.w)), max(vb.x, vb.y));
+  if (m < 0.03) { gl_FragColor = vec4(0.0); return; }
+
+  // Усиление контраста внутри клетки: форма становится чётче, пик сохраняется.
+  va = pow(va / m, vec4(uContrast)) * m;
+  vb = pow(vb / m, vec2(uContrast)) * m;
+
+  // Лёгкий шум у каждой клетки свой и раз в несколько секунд меняется:
+  // ровные места не превращаются в ряды одинаковых букв, и символы понемногу «живут».
+  float slot = floor(uTime / 6.0 + hash12(cell * 1.31 + 4.7));
+  vec4 na = hash42(cell + slot * 31.7) - 0.5;
+  vec2 nb = hash22(cell * 1.7 + slot * 13.1) - 0.5;
+  va = max(va + na * uDither * m, 0.0);
+  vb = max(vb + nb * uDither * m, 0.0);
+  float vm = (va.x + va.y + va.z + va.w + vb.x + vb.y) / 6.0;
+
+  // Ближайший символ: похожая форма и похожая общая плотность.
+  // Небольшая случайная добавка к «расстоянию» разыгрывает почти равных кандидатов,
+  // поэтому вместо «zzzzzz» получается живая смесь похожих по плотности символов.
+  // Символ прошлого кадра получает фору: он сменится, только если новый заметно лучше.
+  // Так символы меняются вместе с картинкой, а не мерцают туда-сюда на шуме.
+  float best = 1e9, bi = 0.0;
+  vec2 seed = cell * 0.731 + slot * 3.17;
+  float vary = uVariety * (0.15 + m * m);
+  float stick = uStick * (0.05 + m * m);
+  for (int g = 0; g < MAXG; g++) {
+    float fg = float(g);
+    if (fg >= uGlyphs) break;
+    float x = (fg + 0.5) / uGlyphs;
+    vec4 ga = texture2D(uShapes, vec2(x, 0.25)) * 2.0;
+    vec3 gb = texture2D(uShapes, vec2(x, 0.75)).xyz * 2.0;
+    vec4 da = ga - va;
+    vec2 db = gb.xy - vb;
+    float d = dot(da, da) + dot(db, db) + 3.0 * sq(gb.z - vm) + vary * hash12(seed + fg * 1.618);
+    d -= stick * step(abs(fg - prev), 0.5);
+    if (d < best) { best = d; bi = fg; }
+  }
+
+  // Цвет: среднее шести точек, яркие точки весят больше.
+  vec4 w = vec4(s0.a, s1.a, s2.a, s3.a) + 0.02;
+  vec2 w2 = vec2(s4.a, s5.a) + 0.02;
+  vec3 c = s0.rgb * w.x + s1.rgb * w.y + s2.rgb * w.z + s3.rgb * w.w + s4.rgb * w2.x + s5.rgb * w2.y;
+  c /= (w.x + w.y + w.z + w.w + w2.x + w2.y);
+  // Номер пишется ровно как bi/255 и читается с округлением: без сдвига на соседний символ.
+  gl_FragColor = vec4(c, bi / 255.0);
+}
+`;
+
+/*
+ * ПРОХОД 3. Символы на экран: атлас шрифта, цвет клетки, лёгкое дрожание.
+ */
+const SCREEN_FS = COMMON + `
+uniform sampler2D uCells;   // результат прохода 2
+uniform sampler2D uAtlas;   // нарисованные символы
+uniform vec2  uOrigin;      // левый нижний угол сетки, пиксели
+uniform vec2  uCell;        // размер клетки, пиксели
+uniform vec2  uGrid;        // число колонок и строк
+uniform vec2  uAtlasRes;
+uniform vec2  uSlot;        // клетка атласа вместе с полями
+uniform float uPad;
+uniform float uTime;
+uniform float uJitter;
+uniform float uGain;
+
+void main() {
+  vec2 p = gl_FragCoord.xy - uOrigin;
+  vec2 cell = floor(p / uCell);
+  if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= uGrid.x || cell.y >= uGrid.y) {
+    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+  }
+  vec4 c = texture2D(uCells, (cell + 0.5) / uGrid);
+  float gi = floor(c.a * 255.0 + 0.5);
+  if (gi < 0.5) {                     // пробел
+    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+  }
+  // У каждого символа своя фаза и частота дрожания.
+  vec2 h = hash22(cell + 17.0);
+  vec2 off = uJitter * vec2(sin(uTime * (0.7 + 0.9 * h.x) + 6.2831 * h.y),
+                            sin(uTime * (0.6 + 0.8 * h.y) + 6.2831 * h.x));
+  vec2 lp = p - cell * uCell - off;
+  vec2 uv = (vec2(gi * uSlot.x, 0.0) + uPad + lp) / uAtlasRes;
+  float a = texture2D(uAtlas, uv).r;
+  gl_FragColor = vec4(c.rgb * a * uGain, 1.0);
+}
+`;
+
+/* =====================================================================
+ *  WEBGL: программы, текстуры, буферы
+ * ===================================================================== */
+const canvas = document.getElementById('eye');
+const GL_OPTS = {
+  alpha: false, antialias: false, depth: false, stencil: false,
+  premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'low-power',
+};
+let gl = null;
+let progEye, progAscii, progScreen;
+let quadBuf, imgT, atlasTex, shapeTex;
+// Две текстуры символов по очереди: в одну пишется новый кадр, из другой читается прошлый.
+let cellT, cellPrevT;
+
+function compileShader(type, src) {
+  const sh = gl.createShader(type);
+  gl.shaderSource(sh, src);
+  gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS) && !gl.isContextLost()) {
+    throw new Error(gl.getShaderInfoLog(sh) || 'shader compile error');
+  }
+  return sh;
+}
+
+// Программа и все её uniform-переменные (ищутся один раз, а не каждый кадр).
+function makeProgram(fsSrc) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compileShader(gl.VERTEX_SHADER, VERT));
+  gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fsSrc));
+  gl.bindAttribLocation(p, 0, 'aPos');
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) {
+    throw new Error(gl.getProgramInfoLog(p) || 'program link error');
+  }
+  const u = {};
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) {
+    const info = gl.getActiveUniform(p, i);
+    u[info.name] = gl.getUniformLocation(p, info.name);
+  }
+  return { p: p, u: u };
+}
+
+function makeTexture(filter) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+
+// Текстура, в которую можно рисовать. Размер меняется только при изменении окна.
+function makeTarget() {
+  return { tex: makeTexture(gl.NEAREST), fb: gl.createFramebuffer(), w: 0, h: 0 };
+}
+function sizeTarget(t, w, h) {
+  gl.bindTexture(gl.TEXTURE_2D, t.tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  t.w = w;
+  t.h = h;
+}
+
+function initGL() {
+  gl = canvas.getContext('webgl', GL_OPTS) || canvas.getContext('experimental-webgl', GL_OPTS);
+  if (!gl) return false;
+  progEye = makeProgram(EYE_FS);
+  progAscii = makeProgram(ASCII_FS);
+  progScreen = makeProgram(SCREEN_FS);
+
+  quadBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+  imgT = makeTarget();
+  cellT = makeTarget();
+  cellPrevT = makeTarget();
+  atlasTex = makeTexture(gl.LINEAR);
+  shapeTex = makeTexture(gl.NEAREST);
+
+  gl.useProgram(progAscii.p);
+  gl.uniform1i(progAscii.u.uImg, 0);
+  gl.uniform1i(progAscii.u.uShapes, 1);
+  gl.uniform1i(progAscii.u.uPrev, 2);
+  gl.useProgram(progScreen.p);
+  gl.uniform1i(progScreen.u.uCells, 0);
+  gl.uniform1i(progScreen.u.uAtlas, 1);
+  gl.disable(gl.BLEND);
+  gl.disable(gl.DEPTH_TEST);
+  return true;
+}
+
+/* =====================================================================
+ *  АТЛАС СИМВОЛОВ И ИХ «ФОРМЫ»
+ * ===================================================================== */
+const GLYPHS = (function () {
+  let s = ' ';
+  for (let c = 33; c < 127; c++) s += String.fromCharCode(c);
+  return s;
+})();
+
+function fontString(px) {
+  return CONFIG.fontWeight + ' ' + px.toFixed(2) + 'px ' + CONFIG.font;
+}
+
+// Подбирает кегль так, чтобы заглавная буква и нижний выносной элемент («g», «y»)
+// почти целиком заполняли высоту клетки: символы крупнее, картинка ярче и плотнее.
+function measureFont(cellH) {
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = fontString(100);
+  const m = ctx.measureText('M');
+  const g = ctx.measureText('gjpqy');
+  const asc = m.actualBoundingBoxAscent || 72;
+  const desc = Math.max(g.actualBoundingBoxDescent || 0, 12);
+  const k = cellH * 1.04 / (asc + desc);
+  return { px: 100 * k, asc: asc * k, desc: desc * k, adv: m.width * k };
+}
+
+function drawGlyphs(ctx, cw, ch, pad, slotW, fm) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.fillStyle = '#fff';
+  ctx.font = fontString(fm.px);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  const sx = Math.min(1, cw / fm.adv);                    // сжать, если шрифт шире клетки
+  const baseline = pad + (ch - (fm.asc + fm.desc)) / 2 + fm.asc;
+  for (let i = 0; i < GLYPHS.length; i++) {
+    ctx.setTransform(sx, 0, 0, 1, i * slotW + pad + cw / 2, 0);
+    ctx.fillText(GLYPHS[i], 0, baseline);
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+// Атлас для вывода и 6 чисел «формы» на каждый символ.
+function buildGlyphs(cw, ch, fm) {
+  const n = GLYPHS.length;
+  const pad = 2;
+  const slotW = cw + pad * 2, slotH = ch + pad * 2;
+
+  const atlas = document.createElement('canvas');
+  atlas.width = slotW * n;
+  atlas.height = slotH;
+  drawGlyphs(atlas.getContext('2d'), cw, ch, pad, slotW, fm);
+
+  // Форма считается на крупной копии символов: так точнее.
+  const S = Math.max(1, Math.ceil(64 / ch));
+  const W = cw * S, H = ch * S;
+  const big = document.createElement('canvas');
+  big.width = W * n;
+  big.height = H;
+  const bctx = big.getContext('2d', { willReadFrequently: true });
+  drawGlyphs(bctx, W, H, 0, W, { px: fm.px * S, asc: fm.asc * S, desc: fm.desc * S, adv: fm.adv * S });
+  const data = bctx.getImageData(0, 0, W * n, H).data;
+
+  const sums = new Float64Array(n * 6);
+  const counts = new Float64Array(6);
+  for (let y = 0; y < H; y++) {
+    const ry = Math.min(2, Math.floor((y + 0.5) * 3 / H));      // 0 — верхняя треть
+    for (let x = 0; x < W; x++) {
+      const r = ry * 2 + ((x + 0.5) * 2 < W ? 0 : 1);
+      counts[r]++;
+      let idx = (y * W * n + x) * 4;
+      for (let g = 0; g < n; g++, idx += W * 4) sums[g * 6 + r] += data[idx];
+    }
+  }
+  // Нормировка: самый «чернильный» символ в среднем даёт плотность 1.
+  // Отдельные зоны могут быть плотнее 1, поэтому в текстуру пишем половину значения.
+  let maxMean = 1e-6;
+  for (let g = 0; g < n; g++) {
+    let mean = 0;
+    for (let r = 0; r < 6; r++) {
+      sums[g * 6 + r] /= counts[r] * 255;
+      mean += sums[g * 6 + r] / 6;
+    }
+    maxMean = Math.max(maxMean, mean);
+  }
+  const enc = function (v) { return Math.round(Math.min(1, v / maxMean / 2) * 255); };
+  const shapes = new Uint8Array(n * 2 * 4);
+  for (let g = 0; g < n; g++) {
+    let mean = 0;
+    for (let r = 0; r < 6; r++) {
+      const v = sums[g * 6 + r];
+      mean += v / 6;
+      shapes[r < 4 ? g * 4 + r : n * 4 + g * 4 + (r - 4)] = enc(v);
+    }
+    shapes[n * 4 + g * 4 + 2] = enc(mean);
+  }
+  return { atlas: atlas, shapes: shapes, n: n, pad: pad, slotW: slotW, slotH: slotH };
+}
+
+/* =====================================================================
+ *  ГЕОМЕТРИЯ ЭКРАНА
+ * ===================================================================== */
+const geo = {
+  W: 0, H: 0, dpr: 1,
+  cellW: 8, cellH: 14, cols: 0, rows: 0, ox: 0, oy: 0,
+  baseScale: 1, scale: 1, cx: 0, cy: 0,
+  glyphs: 0, pad: 2, slotW: 0, slotH: 0, atlasW: 0, atlasH: 0,
+};
+
+function layout() {
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.max(1, Math.round(window.innerWidth * dpr));
+  const H = Math.max(1, Math.round(window.innerHeight * dpr));
+  canvas.width = W;
+  canvas.height = H;
+  geo.W = W;
+  geo.H = H;
+  geo.dpr = dpr;
+
+  // Размер клетки зависит от высоты экрана (для вертикальных мониторов — от ширины):
+  // на 1080p, 1440p и 4K одинаковое число строк и одинаковая картинка, просто чётче.
+  const refH = Math.min(H, W * 9 / 16);
+  const cellH = Math.max(7, Math.round(refH / Math.max(20, CONFIG.rows)));
+  const fm = measureFont(cellH);
+  const cellW = Math.max(4, Math.round(fm.adv * 0.94));   // символы стоят чуть плотнее обычного
+  geo.cellW = cellW;
+  geo.cellH = cellH;
+  geo.cols = Math.floor(W / cellW);
+  geo.rows = Math.floor(H / cellH);
+  geo.ox = Math.floor((W - geo.cols * cellW) / 2);
+  geo.oy = Math.floor((H - geo.rows * cellH) / 2);
+
+  const g = buildGlyphs(cellW, cellH, fm);
+  geo.glyphs = g.n;
+  geo.pad = g.pad;
+  geo.slotW = g.slotW;
+  geo.slotH = g.slotH;
+  geo.atlasW = g.atlas.width;
+  geo.atlasH = g.atlas.height;
+
+  gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, g.atlas);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.bindTexture(gl.TEXTURE_2D, shapeTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, g.n, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, g.shapes);
+
+  sizeTarget(imgT, geo.cols * 2, geo.rows * 3);
+  sizeTarget(cellT, geo.cols, geo.rows);        // WebGL заполняет новые текстуры нулями (пробелами)
+  sizeTarget(cellPrevT, geo.cols, geo.rows);
+
+  // Глаз занимает ~88% ширины, но на очень широких экранах ограничен высотой.
+  const eyeW = Math.min(1.2, Math.max(0.2, CONFIG.eyeWidth || 0.88));
+  geo.baseScale = Math.min(eyeW * W / 2, 0.78 * H);
+}
+
+/* =====================================================================
+ *  ЖИЗНЬ ГЛАЗА: взгляд, зрачок, моргание, дыхание
+ * ===================================================================== */
+const BALL_Y = -0.015, IRIS_D = 0.665;      // те же числа, что в шейдере
+const CORNEA_D = 0.31, CORNEA_R = 0.52;     // центр и радиус роговицы
+const YAW_MAX = 0.62, PITCH_MAX = 0.38;     // пределы поворота глаза, рад
+const LOOK_DEPTH = 2.4;                     // «расстояние» до экрана, в единицах глаза
+
+// Направления к источникам света (для бликов) — посчитаны заранее.
+const H1 = halfVector(-0.33, 0.45, 0.83);
+const H2 = halfVector(0.55, -0.28, 0.79);
+function halfVector(x, y, z) {
+  const l = Math.hypot(x, y, z);
+  const hx = x / l, hy = y / l, hz = z / l + 1;
+  const h = Math.hypot(hx, hy, hz);
+  return [hx / h, hy / h];
+}
+
+const rnd = function (a, b) { return a + Math.random() * (b - a); };
+const gauss = function () {
+  return (Math.random() + Math.random() + Math.random() + Math.random() - 2) / 0.577;
+};
+const clamp = function (x, a, b) { return x < a ? a : x > b ? b : x; };
+const softLimit = function (x, m) { return m * Math.tanh(x / m); };
+
+const S = {
+  // взгляд: текущий поворот, скорость, цель, микросаккада
+  yaw: 0, pitch: 0, vyaw: 0, vpitch: 0, tyaw: 0, tpitch: 0, myaw: 0, mpitch: 0,
+  nextFix: 1.2, nextMicro: 0.6,
+  // зрачок
+  pupil: 0.42, stim: 0, flash: 0, squint: 0, surprise: 0,
+  // моргание
+  blinkT0: -100, blinkClose: 0.12, blinkHold: 0.05, blinkOpen: 0.26, blinkAmp: 1, nextBlink: 1.8,
+  blink: 0,
+  // курсор (в пикселях холста, ось y вверх)
+  mx: 0, my: 0, mInside: false, lastMove: -100,
+  // для отладки: принудительные значения
+  force: null,
+};
+
+// Выходные значения кадра (без создания объектов в цикле).
+const F = {
+  yaw: 0, pitch: 0, pupil: 0.42, blink: 0, lidU: 0, lidL: 0, lashO: 1,
+  ex: [1, 0, 0], ey: [0, 1, 0], ez: [0, 0, 1], irisX: 0,
+  hi1x: 0, hi1y: 0, hi2x: 0, hi2y: 0, hi3x: 0, hi3y: 0, hi3a: 0,
+};
+
+function nextBlinkDelay() {
+  return CONFIG.blinkMin + (CONFIG.blinkMax - CONFIG.blinkMin) * Math.pow(Math.random(), 1.4);
+}
+
+function startBlink(now) {
+  if (now - S.blinkT0 < S.blinkClose + S.blinkHold + S.blinkOpen) return; // уже моргает
+  const slow = Math.random() < 0.07;
+  S.blinkT0 = now;
+  S.blinkClose = slow ? rnd(0.22, 0.30) : rnd(0.11, 0.15);
+  S.blinkHold = slow ? rnd(0.12, 0.25) : rnd(0.03, 0.07);
+  S.blinkOpen = slow ? rnd(0.42, 0.55) : rnd(0.24, 0.32);
+  S.blinkAmp = Math.random() < 0.1 ? rnd(0.55, 0.8) : 1;     // иногда неполное
+  const end = now + S.blinkClose + S.blinkHold + S.blinkOpen;
+  S.nextBlink = Math.random() < 0.14 ? end + rnd(0.08, 0.2) : end + nextBlinkDelay(); // иногда двойное
+}
+
+function blinkValue(now) {
+  let t = now - S.blinkT0;
+  if (t < 0) return 0;
+  if (t < S.blinkClose) {                                  // веко разгоняется и мягко садится
+    const x = t / S.blinkClose;
+    return S.blinkAmp * x * x * (3 - 2 * x);
+  }
+  t -= S.blinkClose;
+  if (t < S.blinkHold) return S.blinkAmp;
+  t -= S.blinkHold;
+  if (t < S.blinkOpen) {                                   // открывается быстро, дотягивает плавно
+    const x = t / S.blinkOpen;
+    return S.blinkAmp * (1 - x) * (1 - x) * (1 + 0.5 * x);
+  }
+  return 0;
+}
+
+function update(dt, now) {
+  const mouseAge = now - S.lastMove;
+  const following = CONFIG.followMouse && S.mInside && mouseAge < 3.5;
+  const sc = geo.baseScale;
+  const cx = geo.W / 2, cy = geo.H / 2;
+
+  // --- куда смотреть ---
+  if (following) {
+    // плавное слежение за курсором
+    const dx = (S.mx - cx) / sc;
+    const dy = (S.my - cy) / sc - BALL_Y;
+    S.tyaw = softLimit(Math.atan2(dx, LOOK_DEPTH), YAW_MAX);
+    S.tpitch = softLimit(Math.atan2(dy, LOOK_DEPTH), PITCH_MAX);
+    S.nextFix = now + rnd(1.0, 2.5);
+  } else if (now >= S.nextFix) {
+    // новая точка фиксации: чаще рядом с центром, иногда взгляд в сторону
+    const away = Math.random() < 0.28;
+    const ny = away ? rnd(-0.48, 0.48) : gauss() * 0.11;
+    const np = away ? rnd(-0.2, 0.24) : gauss() * 0.05;
+    const jump = Math.hypot(ny - S.tyaw, np - S.tpitch);
+    S.tyaw = clamp(ny, -YAW_MAX, YAW_MAX);
+    S.tpitch = clamp(np, -PITCH_MAX, PITCH_MAX);
+    S.nextFix = now + (away ? rnd(0.9, 2.2) : rnd(1.6, 4.5));
+    if (jump > 0.3 && Math.random() < 0.35) startBlink(now);   // моргание при большом повороте
+  }
+  if (now >= S.nextMicro) {                                   // микросаккады
+    S.myaw = gauss() * 0.011;
+    S.mpitch = gauss() * 0.008;
+    S.nextMicro = now + rnd(0.45, 1.6);
+  }
+
+  // Поворот глаза — пружина с критическим затуханием: быстрый старт, мягкая остановка.
+  const w = following ? 11 : 15;
+  const steps = Math.max(1, Math.ceil(dt * 240));
+  const h = dt / steps;
+  const ty = S.tyaw + S.myaw, tp = S.tpitch + S.mpitch;
+  for (let i = 0; i < steps; i++) {
+    S.vyaw += (w * w * (ty - S.yaw) - 2 * w * S.vyaw) * h;
+    S.vpitch += (w * w * (tp - S.pitch) - 2 * w * S.vpitch) * h;
+    S.yaw += S.vyaw * h;
+    S.pitch += S.vpitch * h;
+  }
+  // медленный дрейф поверх фиксации
+  let yaw = S.yaw + 0.004 * Math.sin(now * 0.71) * Math.sin(now * 0.23 + 1.0);
+  let pitch = S.pitch + 0.003 * Math.sin(now * 0.53 + 2.0) * Math.sin(now * 0.17);
+
+  // --- «свет» курсора: чем ближе к зрачку, тем сильнее он сужается ---
+  let light = 0;
+  if (CONFIG.followMouse && S.mInside) {
+    const act = Math.exp(-Math.max(0, mouseAge) / 1.6);
+    const ix = cx + sc * IRIS_D * Math.cos(pitch) * Math.sin(yaw);
+    const iy = cy + sc * (BALL_Y + IRIS_D * Math.sin(pitch));
+    const d = Math.hypot(S.mx - ix, S.my - iy) / sc;
+    light = act * (0.25 + 0.75 * Math.exp(-d * d / 0.2));
+  }
+  S.stim += (light + S.flash - S.stim) * (1 - Math.exp(-dt / 0.18));    // задержка реакции
+  S.flash *= Math.exp(-dt / 0.5);
+  S.surprise *= Math.exp(-dt / 1.6);
+  S.squint += (clamp(light - 0.5, 0, 0.5) * 2 - S.squint) * (1 - Math.exp(-dt / 0.6));
+
+  const hippus = 0.012 * Math.sin(now * 0.9) * Math.sin(now * 0.37 + 2.0) + 0.006 * Math.sin(now * 2.3);
+  const pTarget = clamp(0.43 - 0.2 * Math.min(1, S.stim) + 0.06 * S.surprise + hippus, 0.2, 0.56);
+  const tau = pTarget < S.pupil ? 0.3 : 1.5;                  // сужается быстро, расширяется медленно
+  S.pupil += (pTarget - S.pupil) * (1 - Math.exp(-dt / tau));
+
+  // --- моргание ---
+  if (now >= S.nextBlink) startBlink(now);
+  let blink = blinkValue(now);
+
+  // --- дыхание ---
+  const still = S.force && S.force.still;
+  const breath = still ? 0 : Math.sin(now * 2 * Math.PI / 5.4);
+
+  let pupil = S.pupil;
+  if (S.force) {
+    if (S.force.yaw != null) yaw = S.force.yaw;
+    if (S.force.pitch != null) pitch = S.force.pitch;
+    if (S.force.blink != null) blink = S.force.blink;
+    if (S.force.pupil != null) pupil = S.force.pupil;
+  }
+
+  // --- итог кадра ---
+  F.yaw = yaw;
+  F.pitch = pitch;
+  F.pupil = pupil;
+  F.blink = blink;
+  const cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  F.ex[0] = cyw; F.ex[1] = 0; F.ex[2] = -syw;
+  F.ey[0] = -sp * syw; F.ey[1] = cp; F.ey[2] = -sp * cyw;
+  F.ez[0] = cp * syw; F.ez[1] = sp; F.ez[2] = cp * cyw;
+  F.irisX = IRIS_D * F.ez[0];
+  const irisY = IRIS_D * F.ez[1];
+  // Веки следуют за взглядом; удивление их раскрывает, яркий «свет» заставляет щуриться.
+  F.lidU = 0.5 * irisY + 0.035 * S.surprise - 0.05 * S.squint + 0.006 * breath;
+  F.lidL = 0.2 * irisY + 0.03 * S.squint;
+  // Ресницы при закрытии поворачиваются вместе с веком: вверх -> на нас -> вниз.
+  F.lashO = Math.cos(0.35 + 2.0 * blink);
+
+  // Блики: точки на роговице, где отражаются источники света.
+  const ccx = CORNEA_D * F.ez[0], ccy = BALL_Y + CORNEA_D * F.ez[1];
+  F.hi1x = ccx + CORNEA_R * H1[0];
+  F.hi1y = ccy + CORNEA_R * H1[1];
+  F.hi2x = ccx + CORNEA_R * H2[0];
+  F.hi2y = ccy + CORNEA_R * H2[1];
+  // Отражение самого курсора — крошечная точка, когда он двигается.
+  F.hi3a = 0;
+  if (CONFIG.followMouse && S.mInside) {
+    const lx = (S.mx - cx) / sc - ccx, ly = (S.my - cy) / sc - ccy, lz = LOOK_DEPTH;
+    const l = Math.hypot(lx, ly, lz);
+    const hx = lx / l, hy = ly / l, hz = lz / l + 1;
+    const hl = Math.hypot(hx, hy, hz);
+    F.hi3x = ccx + CORNEA_R * hx / hl;
+    F.hi3y = ccy + CORNEA_R * hy / hl;
+    F.hi3a = 0.9 * Math.exp(-Math.max(0, mouseAge) / 1.2);
+  }
+
+  // Дыхание и едва заметное покачивание головы.
+  const sway = still ? 0 : 1;
+  geo.scale = sc * (1 + 0.008 * breath);
+  geo.cx = cx + sc * sway * (0.004 * Math.sin(now * 0.13) + 0.003 * Math.sin(now * 0.29 + 1.7));
+  geo.cy = cy + sc * (0.003 * breath + sway * 0.003 * Math.sin(now * 0.21 + 0.6));
+}
+
+/* =====================================================================
+ *  КАДР
+ * ===================================================================== */
+function render(now) {
+  const t = now % 2048;      // время для шейдеров не растёт бесконечно (точность float)
+
+  // Проход 1: картинка глаза.
+  gl.bindFramebuffer(gl.FRAMEBUFFER, imgT.fb);
+  gl.viewport(0, 0, imgT.w, imgT.h);
+  gl.useProgram(progEye.p);
+  let u = progEye.u;
+  gl.uniform2f(u.uTexel, geo.cellW / 2, geo.cellH / 3);
+  gl.uniform2f(u.uOrigin, geo.ox, geo.oy);
+  gl.uniform2f(u.uCenter, geo.cx, geo.cy);
+  gl.uniform1f(u.uScale, geo.scale);
+  gl.uniform1f(u.uTime, t);
+  gl.uniform3f(u.uEx, F.ex[0], F.ex[1], F.ex[2]);
+  gl.uniform3f(u.uEy, F.ey[0], F.ey[1], F.ey[2]);
+  gl.uniform3f(u.uEz, F.ez[0], F.ez[1], F.ez[2]);
+  gl.uniform1f(u.uPupil, F.pupil);
+  gl.uniform1f(u.uBlinkU, F.blink);
+  gl.uniform1f(u.uBlinkL, F.blink);
+  gl.uniform1f(u.uLidU, F.lidU);
+  gl.uniform1f(u.uLidL, F.lidL);
+  gl.uniform1f(u.uIrisX, F.irisX);
+  gl.uniform1f(u.uLashOrient, F.lashO);
+  gl.uniform2f(u.uHi1, F.hi1x, F.hi1y);
+  gl.uniform2f(u.uHi2, F.hi2x, F.hi2y);
+  gl.uniform3f(u.uHi3, F.hi3x, F.hi3y, F.hi3a);
+  gl.uniform1f(u.uSkin, CONFIG.skin);
+  gl.uniform1f(u.uLashes, CONFIG.lashes);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // Проход 2: выбор символов. Прошлый кадр — в cellPrevT, новый пишется в cellT.
+  const swap = cellPrevT;
+  cellPrevT = cellT;
+  cellT = swap;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, cellT.fb);
+  gl.viewport(0, 0, cellT.w, cellT.h);
+  gl.useProgram(progAscii.p);
+  u = progAscii.u;
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, imgT.tex);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, shapeTex);
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, cellPrevT.tex);
+  gl.uniform2f(u.uImgRes, imgT.w, imgT.h);
+  gl.uniform2f(u.uGrid, geo.cols, geo.rows);
+  gl.uniform1f(u.uGlyphs, geo.glyphs);
+  gl.uniform1f(u.uContrast, CONFIG.contrast);
+  gl.uniform1f(u.uDither, CONFIG.dither);
+  gl.uniform1f(u.uVariety, CONFIG.variety);
+  gl.uniform1f(u.uStick, 0.2 * CONFIG.stability);
+  gl.uniform1f(u.uTime, t);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // Проход 3: на экран.
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, geo.W, geo.H);
+  gl.useProgram(progScreen.p);
+  u = progScreen.u;
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, cellT.tex);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+  gl.uniform2f(u.uOrigin, geo.ox, geo.oy);
+  gl.uniform2f(u.uCell, geo.cellW, geo.cellH);
+  gl.uniform2f(u.uGrid, geo.cols, geo.rows);
+  gl.uniform2f(u.uAtlasRes, geo.atlasW, geo.atlasH);
+  gl.uniform2f(u.uSlot, geo.slotW, geo.slotH);
+  gl.uniform1f(u.uPad, geo.pad);
+  gl.uniform1f(u.uTime, t);
+  gl.uniform1f(u.uJitter, CONFIG.jitter * geo.cellH / 11);
+  gl.uniform1f(u.uGain, CONFIG.brightness);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+/* =====================================================================
+ *  ЦИКЛ, СОБЫТИЯ, ЗАПУСК
+ * ===================================================================== */
+let running = false;
+let lastT = -1;
+
+function frame(ms) {
+  requestAnimationFrame(frame);
+  if (!running) return;
+  const now = ms / 1000;
+  if (lastT < 0) lastT = now;
+  const elapsed = now - lastT;
+  const minDt = 1 / Math.max(1, CONFIG.fps);
+  if (elapsed < minDt - 0.002) return;                      // ограничение FPS
+  lastT = elapsed > minDt * 4 ? now : now - (elapsed % minDt);
+  if (needLayout) {
+    layout();
+    needLayout = false;
+  }
+  update(Math.min(elapsed, 0.1), now);
+  if (geo.cols > 0 && geo.rows > 0) render(now);
+}
+
+let resizeTimer = 0;
+window.addEventListener('resize', function () {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(function () { needLayout = true; }, 120);
+});
+
+function pointerPos(e) {
+  S.mx = e.clientX * geo.dpr;
+  S.my = geo.H - e.clientY * geo.dpr;                      // ось y вверх, как в шейдерах
+}
+function onMove(e) {
+  const now = performance.now() / 1000;
+  if (now - S.lastMove > 3) S.surprise = 1;                // курсор появился — глаз «замечает»
+  pointerPos(e);
+  S.mInside = true;
+  S.lastMove = now;
+}
+function onDown(e) {
+  const now = performance.now() / 1000;
+  pointerPos(e);
+  S.mInside = true;
+  S.lastMove = now;
+  S.flash = 1;                                             // вспышка: зрачок резко сужается
+  startBlink(now);                                         // и рефлекторное моргание
+}
+const hasPointer = 'PointerEvent' in window;
+window.addEventListener(hasPointer ? 'pointermove' : 'mousemove', onMove, { passive: true });
+window.addEventListener(hasPointer ? 'pointerdown' : 'mousedown', onDown, { passive: true });
+document.addEventListener('mouseleave', function () { S.mInside = false; });
+window.addEventListener('blur', function () { S.mInside = false; });
+
+// Если видеодрайвер сбросил контекст (сон, обновление драйвера) — восстановиться.
+canvas.addEventListener('webglcontextlost', function (e) {
+  e.preventDefault();
+  running = false;
+}, false);
+canvas.addEventListener('webglcontextrestored', function () {
+  if (initGL()) {
+    needLayout = true;
+    running = true;
+  }
+}, false);
+
+try {
+  if (initGL()) {
+    running = true;
+    requestAnimationFrame(frame);
+  } else {
+    console.error('ASCII Eye: WebGL недоступен');
+  }
+} catch (err) {
+  console.error('ASCII Eye:', err);
+}
+
+if (/[?&]debug\b/.test(location.search)) {
+  // Только для проверки: номера символов в клетках текущего кадра.
+  const readCells = function () {
+    const out = new Uint8Array(cellT.w * cellT.h * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, cellT.fb);
+    gl.readPixels(0, 0, cellT.w, cellT.h, gl.RGBA, gl.UNSIGNED_BYTE, out);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const g = new Uint8Array(cellT.w * cellT.h);
+    for (let i = 0; i < g.length; i++) g[i] = out[i * 4 + 3];
+    return g;
+  };
+  window.__eye = { S: S, F: F, geo: geo, CONFIG: CONFIG, startBlink: startBlink, readCells: readCells };
+}
+})();
+</script>
+</body>
+</html>
