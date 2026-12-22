@@ -1,0 +1,388 @@
+<title>Шахматные дебюты</title>
+<meta name="claude:search" content="Интерактивный тренажёр шахматных дебютов на русском языке. Можно пройти 20 дебютов и 77 вариантов по ходам с объяснениями и стрелками на доске, а потом сыграть их по памяти против подсказок движка. Большая красно-чёрная доска в духе турнирного плаката, каталог с диаграммами, ловушки и быстрые маты. Другие названия: учебник дебютов, тренировка начала партии, opening trainer, как на Lichess или Chessable.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Sofia+Sans+Extra+Condensed:wght@800&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#15100f);--ink:light-dark(#17110f,#f8f0ed);--dim:light-dark(#6a5b56,#b9a8a2);--line:light-dark(#e6dad6,#3a2d29);--soft:light-dark(#fdeae4,#2b1f1c);
+--red:light-dark(#d62a16,#8a1c0f);--red2:light-dark(#bb1f0d,#6f150a);--bar:light-dark(#17110f,#0a0706);
+--sl:light-dark(#fff1ea,#f1d6ca);--sd:light-dark(#ee8b70,#c1604a);--yel:#ffd21f;--blk:#17110f;
+--g:max(5vw,16px);--gl:max(5vw,16px,env(safe-area-inset-left,0px));--gr:max(5vw,16px,env(safe-area-inset-right,0px))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:400 16px/1.5 "Golos Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p,ul{margin:0}ul{padding:0;list-style:none}
+h2,h3,.cond{font-family:"Sofia Sans Extra Condensed","Arial Narrow",Impact,sans-serif;font-weight:800;line-height:1;letter-spacing:0;text-wrap:balance}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:start;cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--yel);outline-offset:2px;box-shadow:0 0 0 2px var(--blk)}
+.top{display:block;background:var(--bar);color:#fff;margin-top:calc(-1*env(safe-area-inset-top,0px));padding:calc(env(safe-area-inset-top,0px) + 4px) var(--gr) 4px var(--gl)}
+claude-header{display:flex;align-items:center;gap:14px;min-height:36px;--claude-color:#fff;--claude-background:transparent;--claude-radius:0}
+h1{font:600 16px/1.2 "Golos Text",system-ui,sans-serif;margin-right:auto}
+.cnt{font-size:14px;color:#ffffffd9;white-space:nowrap;padding:12px 0}
+.field{background:var(--red);color:#fff;position:relative;isolation:isolate;overflow:clip;padding:14px var(--gr) 16px var(--gl)}
+.field::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--red2);clip-path:polygon(0 58%,100% 22%,100% 100%,0 100%)}
+#nm{font-size:clamp(34px,10vw,52px)}
+#sub{margin:3px 0 10px;font-size:15px;line-height:1.35}
+.frame{background:var(--blk);padding:6px 6px 0 20px;position:relative;box-shadow:0 14px 0 -4px #0000002e}
+.files{display:grid;grid-template-columns:repeat(8,1fr);height:20px;align-items:center;text-align:center}
+.ranks{position:absolute;left:0;top:6px;bottom:20px;width:20px;display:grid;grid-template-rows:repeat(8,1fr);place-items:center}
+.files,.ranks{color:#fff;font-size:13px;line-height:1}
+#board{position:relative;aspect-ratio:1;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation;cursor:pointer;background:var(--sl)}
+#board>.sq{width:100%;height:100%}
+#board.train{touch-action:none}
+#board>*{position:absolute;left:0;top:0;width:12.5%;height:12.5%;pointer-events:none}
+.pc{transition:transform .22s ease-out;z-index:2}.pc.drag{transition:none;z-index:6;filter:drop-shadow(0 6px 4px #0006)}.pc svg{display:block;width:100%;height:100%}
+.hl{background:#ffd21f99}.hl.sel{background:var(--yel)}.hl.bad{background:#17110f80}.hl.chk{background:radial-gradient(#ffd21f 20%,#ffd21f00 72%)}
+.dot::after{content:"";position:absolute;inset:35%;border-radius:50%;background:#17110f99}.dot.cap::after{inset:4%;background:none;border:4px solid #17110f99}
+.cur{outline:3px solid var(--blk);outline-offset:-3px;z-index:5}
+#board>#arr{width:100%;height:100%;z-index:4}
+#board>.pick{z-index:7;pointer-events:auto;width:100%;height:100%;background:#17110fb3;display:grid;grid-template-columns:repeat(4,1fr);place-content:center}
+.pick button{aspect-ratio:1;background:var(--sl);border:2px solid var(--blk)}.pick svg{display:block;width:100%}
+#ctl{display:flex;gap:8px;margin-top:12px}
+.b{min-height:48px;min-width:48px;padding:0 14px;background:var(--blk);color:#fff;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-align:center;line-height:1.15}
+.b.y{background:var(--yel);color:var(--blk);flex:1}.b.w{flex:1}.b:disabled{opacity:.45;cursor:default}.b svg{width:20px;height:20px;flex:none}
+.side{display:flex;flex-direction:column;padding:14px var(--gr) 32px var(--gl)}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:2px solid var(--ink)}
+.seg button{min-height:44px;text-align:center;font-weight:600}.seg [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#say{order:-1;min-height:164px;padding-bottom:16px}
+#say .m{font-size:30px;margin-bottom:3px}
+#say .t{font-size:18px;line-height:1.45;max-width:36em}
+#say .t+.t{margin-top:10px}#say .q{border-top:1px solid var(--line);padding-top:10px}
+b{font-weight:600}b,.t span,.side li span,.side p>span,small span{white-space:nowrap}
+.ev{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:14px;color:var(--dim)}
+.ev i{flex:none;width:92px;height:10px;background:linear-gradient(90deg,#fff var(--w),#17110f 0);border:1px solid var(--dim)}
+#moves{display:flex;flex-wrap:wrap;align-items:center;margin:14px -5px 0;font-size:16px}
+#moves span{color:var(--dim);padding:0 1px 0 6px}#moves button{padding:6px 5px;min-height:36px;font-weight:500}
+#moves [aria-current]{background:var(--yel);color:var(--blk)}
+.side h3{font-size:26px;margin:28px 0 6px}
+.ln{display:grid;grid-template-columns:20px 1fr;column-gap:12px;width:100%;padding:12px 0;border-top:1px solid var(--line)}
+.ln strong{font-weight:600;font-size:17px;line-height:1.3}.ln em{font-style:normal;font-weight:500;font-size:13px;padding:1px 7px;margin-left:8px;background:var(--red);color:#fff;white-space:nowrap}
+.ln small{grid-column:2;font-size:15px;line-height:1.4;color:var(--dim)}
+.ln[aria-current]{background:var(--soft);box-shadow:-12px 0 var(--soft),12px 0 var(--soft)}
+.st{width:16px;height:16px;border-radius:50%;border:2px solid var(--ink);margin-top:3px;display:inline-block;flex:none}
+.st.half{background:linear-gradient(90deg,var(--ink) 50%,transparent 0)}.st.ok{background:var(--ink)}.st.due{background:var(--yel)}
+.two{display:grid;gap:0 28px}.two li{padding:7px 0 7px 18px;position:relative;font-size:16px;line-height:1.4}
+.two li::before{content:"";position:absolute;left:0;top:15px;width:8px;height:8px;background:var(--red)}
+.fit{margin-top:6px;color:var(--dim)}
+.all{padding:clamp(28px,4vw,56px) var(--gr) 12px var(--gl);border-top:8px solid var(--bar)}
+.all>div{max-width:1240px;margin-inline:auto}
+.all h2{font-size:clamp(36px,6vw,52px)}
+.hd{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px 20px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 4px}
+.chips button{min-height:44px;padding:0 14px;border:2px solid var(--ink);font-weight:500}.chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.sec h3{font-size:28px;margin:26px 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(46%,190px),1fr));gap:22px 16px}
+.card{display:block;width:100%}.card svg{display:block;width:100%;border:3px solid var(--blk);background:var(--sl)}
+.card .cond{display:block;font-size:25px;margin-top:9px;line-height:1.02}.card small{display:block;font-size:14px;line-height:1.35;color:var(--dim);margin-top:4px}
+.card .dots{display:flex;gap:5px;margin-top:8px}.card .st{width:12px;height:12px;margin:0}
+.card[aria-current] svg{outline:5px solid var(--red)}
+@media(hover:hover){.card:hover .cond,.ln:hover strong{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}.b:not(:disabled):hover{filter:brightness(1.12)}}
+footer{padding:28px var(--gr) 40px var(--gl);color:var(--dim);font-size:14px}
+footer>div{max-width:1240px;margin-inline:auto;display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center}
+footer p{flex:1 1 320px;max-width:70ch}footer button{min-height:44px;padding:0 14px;border:1px solid var(--dim);color:var(--ink)}
+.pin{--w:100%;width:var(--w);margin-inline:auto}
+@supports(width:round(down,9px,8px)){.pin{width:calc(round(down,var(--w) - 26px,8px) + 26px)}}
+@media(min-width:600px){.pin{--w:min(100%,max(320px,100svh - 420px))}#say .m{font-size:36px;margin-bottom:6px}}
+@media(min-width:860px),(min-width:640px) and (max-height:520px){
+.play{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr)}
+.field{padding:22px 28px 30px var(--gl)}.pin{--w:min(100%,max(300px,100svh - 262px));position:sticky;top:20px;margin-inline:0 auto}
+.side{padding:24px var(--gr) 40px 28px}#say{order:0;min-height:206px;padding:16px 0 0}
+#nm{font-size:clamp(34px,5vw,64px)}}
+@media(min-width:1000px){#say .t{font-size:20px}#say .m{font-size:42px}.side{padding-left:44px}.side>*{max-width:640px}.two{grid-template-columns:1fr 1fr}}
+@media(prefers-reduced-motion:reduce){.pc{transition:none}}
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><!-- Фигуры: Font Awesome Free, CC BY 4.0, https://fontawesome.com/license/free -->/*PIECES*/</svg>
+<div class="top"><claude-header><h1>Шахматные дебюты</h1><a class="cnt" id="cnt" href="#all"></a></claude-header></div>
+<main>
+<section class="play" aria-label="Доска и разбор">
+<div class="field"><div class="pin">
+<h2 id="nm"></h2><p id="sub"></p>
+<div class="frame"><div class="ranks" id="rk" aria-hidden="true"></div><div id="board" role="application" aria-label="Шахматная доска" tabindex="0"></div><div class="files" id="fl" aria-hidden="true"></div></div>
+<div id="ctl"></div>
+</div></div>
+<div class="side">
+<div class="seg" role="group" aria-label="Режим"><button id="mLearn">Разбор</button><button id="mTrain">Тренировка</button></div>
+<div id="say" aria-live="polite"></div>
+<div id="moves"></div>
+<h3>Варианты</h3><div id="lines"></div>
+<div id="info"></div>
+</div>
+</section>
+<section class="all" id="all"><div>
+<div class="hd"><h2>Все дебюты</h2><button class="b" id="due" hidden></button></div>
+<div class="chips" id="chips" role="group" aria-label="Фильтр"></div>
+<div id="cat"></div>
+</div></section>
+</main>
+<footer><div><p><span id="key"></span> Ход пешки пишется без буквы, x означает взятие, + шах, # мат.</p><p>Оценки позиций и ответы на ошибки посчитаны движком Stockfish 16. Фигуры на доске: Font Awesome Free, CC BY 4.0.</p><button id="nota"></button><button id="reset">Сбросить прогресс</button></div></footer>
+<script>/*CHESS*/</script>
+<script>
+(async()=>{
+const D=/*DATA*/;
+const G=/*GROUPS*/;
+const TOTAL=D.reduce((s,o)=>s+o.L.length,0),A64='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const LVL=['','Простой','Средний','Сложный'],RU={K:'Кр',Q:'Ф',R:'Л',B:'С',N:'К'},EN={'Кр':'K','Ф':'Q','Л':'R','С':'B','К':'N'};
+const $=id=>document.getElementById(id),board=$('board');
+const still=matchMedia('(prefers-reduced-motion:reduce)');
+const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const S={o:0,l:0,p:5,mode:'learn',flip:false,filter:'*'};
+let lat=!!ls.get('debut-lat'),prog=ls.get('debut-progress')||{},cloud=null;
+let review=false,P=[],els=[],sel=null,drag=null,bad=null,hint=0,run=null,tick=0,cur=null,legalFor='',legalMoves=[];
+
+// ---------- запись ходов ----------
+const mv=s=>(lat?s:s.replace(/[KQRBN]/g,c=>RU[c])).replace('O-O-O','0–0–0').replace('O-O','0–0');
+// [Nf3] в тексте превращается в ход, а «…c5» и «e4–e5» не разрываются между строками
+const tx=s=>s.split(/(\[[^\]]+\])/).map((t,i)=>i%2?`<b>${t[1]==='.'?'…'+mv(t.slice(4,-1)):mv(t.slice(1,-1))}</b>`
+  :t.replace(/…?(Кр|[ФЛСК])?[a-h]?x?[a-h][1-8](–[a-h][1-8])*|…[a-h](?![а-я])/g,(m,p)=>`<span>${p&&lat?m.replace(p,EN[p]):m}</span>`)).join('');
+const num=i=>i%2?`${(i+1)/2}. `:`${i/2}… `;
+const plural=(n,a,b,c)=>n%10==1&&n%100!=11?a:n%10>1&&n%10<5&&(n%100<10||n%100>20)?b:c;
+
+// ---------- данные варианта ----------
+const O=()=>D[S.o],L=()=>O().L[S.l],N=()=>P.length-1;
+const same=(a,b,n)=>a.m.slice(0,n).join()===b.m.slice(0,n).join();
+const find=(field,i)=>{for(const l of [L(),...O().L])if(l[field][i]&&same(l,L(),i+1))return l[field][i];return ''};
+const table=i=>{for(const l of [L(),...O().L])if(l.r[i]&&same(l,L(),i))return l.r[i];return ''};
+const snap=(g,m)=>{const b=new Map;for(const r of g.board())for(const c of r)if(c)b.set(c.square,c.color+c.type.toUpperCase());
+  let chk=null;if(g.inCheck())for(const[s,c]of b)if(c===g.turn()+'K')chk=s;
+  return{fen:g.fen(),b,m,chk}};
+function build(){const g=new Chess;P=[snap(g,null)];for(const s of L().m)P.push(snap(g,g.move(s)))}
+const pos=()=>bad?bad.pos:P[S.p];
+const legal=()=>{const f=P[S.p].fen;if(f!==legalFor){legalFor=f;legalMoves=new Chess(f).moves({verbose:true})}return legalMoves};
+const mine=()=>S.mode==='train'&&!bad&&run&&!run.done&&S.p<N()&&(S.p%2?'b':'w')===L().s;
+
+// ---------- доска ----------
+const xy=s=>{const f=s.charCodeAt(0)-97,r=8-s[1];return S.flip?[7-f,7-r]:[f,r]};
+const at=s=>{const[x,y]=xy(s);return`translate(${x*100}%,${y*100}%)`};
+const use=c=>`<svg viewBox="0 0 1 1"><use href="#${c}" width="1" height="1"/></svg>`;
+const SQ=`<path fill="var(--sd)" shape-rendering="crispEdges" d="${Array.from({length:8},(_,y)=>Array.from({length:4},(_,x)=>`M${2*x+(y+1)%2} ${y}h1v1h-1z`).join('')).join('')}"/>`;
+board.innerHTML=`<svg class="sq" viewBox="0 0 8 8">${SQ}</svg>`;
+function place(b){
+  const want=new Map(b),free=[],keep=[];
+  for(const e of els)if(want.get(e.s)===e.c){want.delete(e.s);keep.push(e)}else free.push(e);
+  for(const[s,c]of want){
+    let k=-1,d=99;free.forEach((e,i)=>{if(e.c!==c)return;const q=Math.hypot(e.s.charCodeAt(0)-s.charCodeAt(0),e.s[1]-s[1]);if(q<d){d=q;k=i}});
+    if(k>=0){const e=free.splice(k,1)[0];e.s=s;keep.push(e)}
+    else{const el=document.createElement('div');el.className='pc';el.innerHTML=use(c);el.style.transform=at(s);board.append(el);keep.push({el,s,c})}
+  }
+  free.forEach(e=>e.el.remove());els=keep;
+  for(const e of els)e.el.style.transform=at(e.s);
+}
+function arrow(a){
+  const c=s=>xy(s).map(v=>v+.5),[x1,y1]=c(a.slice(0,2)),[x2,y2]=c(a.slice(2,4)),d=Math.hypot(x2-x1,y2-y1),ux=(x2-x1)/d,uy=(y2-y1)/d;
+  const p=(t,w)=>`${(x1+ux*t-uy*w).toFixed(3)},${(y1+uy*t+ux*w).toFixed(3)}`,e=d-.12,h=e-.42;
+  return`<polygon points="${[p(.3,.09),p(h,.09),p(h,.27),p(e,0),p(h,-.27),p(h,-.09),p(.3,-.09)].join(' ')}"/>`}
+const ring=s=>{const[x,y]=xy(s);return`<rect x="${x+.06}" y="${y+.06}" width=".88" height=".88" fill="none" stroke="#17110f" stroke-width=".1"/>`};
+function marks(){
+  board.querySelectorAll('.hl,.dot,.cur,#arr').forEach(e=>e.remove());
+  const q=pos(),h=[],add=(s,c)=>h.push(`<div class="${c}" style="transform:${at(s)}"></div>`);
+  if(q.m){add(q.m.from,'hl'+(bad&&!bad.soft?' bad':''));add(q.m.to,'hl'+(bad&&!bad.soft?' bad':''))}
+  if(q.chk)add(q.chk,'hl chk');
+  if(sel){add(sel,'hl sel');for(const m of legal())if(m.from===sel)add(m.to,'dot'+(q.b.has(m.to)?' cap':''))}
+  if(cur&&S.mode==='train')add(cur,'cur');
+  let a='';
+  if(bad){if(bad.reply)a=arrow(bad.reply)}
+  else if(S.mode==='learn'&&S.p)a=find('k',S.p-1).split(' ').filter(Boolean).map(k=>k.length>2?arrow(k):ring(k)).join('');
+  else if(mine()&&hint){const m=P[S.p+1].m;a=hint>1?arrow(m.from+m.to):ring(m.from)}
+  board.firstChild.insertAdjacentHTML('afterend',h.join(''));
+  board.insertAdjacentHTML('beforeend',`<svg id="arr" viewBox="0 0 8 8" fill="#ffd21f" stroke="#17110f" stroke-width=".045" stroke-linejoin="round">${a}</svg>`);
+}
+function frame(){const f=[...'abcdefgh'],r=[8,7,6,5,4,3,2,1];if(S.flip){f.reverse();r.reverse()}
+  $('fl').innerHTML=f.map(c=>`<span>${c}</span>`).join('');$('rk').innerHTML=r.map(c=>`<span>${c}</span>`).join('')}
+
+// ---------- тексты ----------
+const wc=c=>2/(1+Math.exp(-.00368208*c))-1;
+function verdict(v){
+  if(Math.abs(v)>=990)return v>0?'белые ставят мат':'чёрные ставят мат';
+  const a=Math.abs(v),w=v>0?'белых':'чёрных';
+  return a<4?'примерно равно':a<9?'чуть лучше у '+w:a<18?'перевес у '+w:a<45?'большой перевес у '+w:'выиграно у '+w}
+function evalLine(i){
+  if(!i||L().m[i-1].endsWith('#'))return'';
+  const v=L().v[i-1],m=Math.abs(v)>=990,n=m?'':(v>0?'+':v<0?'−':'')+(Math.abs(v)/10).toFixed(1).replace('.',',')+', ';
+  return`<p class="ev"><i style="--w:${Math.round(50+50*wc(v*10))}%"></i><span>Stockfish: ${n}${verdict(v)}</span></p>`}
+const title=i=>num(i)+mv(L().m[i-1])+(L().q[i-1]||'');
+const note=i=>tx(find('c',i-1));
+function say(){
+  const l=L(),n=N(),w=l.s==='w'?'белыми':'чёрными';let h;
+  if(S.mode==='learn'){
+    h=S.p?`<p class="m cond">${title(S.p)}</p><p class="t">${note(S.p)}</p>${evalLine(S.p)}`:`<p class="m cond">${l.n}</p><p class="t">${tx(l.a)}</p>`;
+    if(S.p===n)h+=`<p class="t q">${tx(l.e)}</p>`;
+  }else if(bad)h=`<p class="m cond">${bad.head}</p><p class="t">${bad.text}</p>`;
+  else if(run.done){
+    const c=run.err||run.hints;
+    h=`<p class="m cond">${c?'Вариант пройден':'Без единой ошибки'}</p><p class="t">${c?`Ошибок: ${run.err}, подсказок: ${run.hints}. Пройдите без них, и вариант будет выучен.`:`Вариант выучен. Повторите его ${run.next}, чтобы не забыть.`}</p><p class="t q">${tx(l.e)}</p>`;
+  }else{
+    const my=mine(),done=S.p-(my?1:0);
+    h=`<p class="m cond">${my?'Ваш ход':'Ход соперника'}</p>`;
+    if(!S.p)h+=`<p class="t">Вы играете ${w}. Сделайте ход из варианта «${l.n}».</p>`;
+    else{
+      if(my)h+=`<p class="t"><b>${title(S.p)}</b> ${note(S.p)}</p>`;
+      if(done>0)h+=`<p class="t ${my?'q':''}"><b>${title(done)}</b> ${note(done)}</p>`;
+    }
+  }
+  $('say').innerHTML=h}
+function moves(){
+  const last=S.mode==='learn'?N():S.p;let h='';
+  for(let i=1;i<=last;i++)h+=(i%2?`<span>${(i+1)/2}.</span>`:'')+`<button data-p="${i}"${i===S.p?' aria-current="true"':''}${S.mode==='train'?' disabled':''}>${mv(L().m[i-1])}${L().q[i-1]||''}</button>`;
+  $('moves').innerHTML=h}
+const I={prev:'<path d="M15 4 7 12l8 8"/>',first:'<path d="M18 4l-8 8 8 8M6 4v16"/>',next:'<path d="m9 4 8 8-8 8"/>',flip:'<path d="M7 20V5M3 9l4-4 4 4M17 4v15m-4-4 4 4 4-4"/>'};
+const ic=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true">${I[k]}</svg>`;
+function ctl(){
+  const f=document.activeElement?.closest?.('#ctl')?document.activeElement.id:'',b=(id,c,t,x='')=>`<button class="b ${c}" id="${id}" ${x}>${t}</button>`;
+  const flip=b('cFlip','',ic('flip'),'aria-label="Перевернуть доску"');let h;
+  if(S.mode==='learn')h=b('cFirst','',ic('first'),`aria-label="В начало"${S.p?'':' disabled'}`)+b('cPrev','',ic('prev'),`aria-label="Ход назад"${S.p?'':' disabled'}`)
+    +(S.p<N()?b('cNext','y','Дальше'+ic('next')):b('cTry','y','Проверить себя'))+flip;
+  else if(bad)h=b('cBack','y','Вернуть ход')+flip;
+  else if(run.done)h=b('cAgain','w','Ещё раз')+b('cNew','y','Следующий')+flip;
+  else h=b('cHint','w',hint?'Показать ход':'Подсказка',mine()&&hint<2?'':'disabled')+b('cAgain','','Сначала',S.p?'':'disabled')+flip;
+  $('ctl').innerHTML=h;
+  if(f)($(f)&&!$(f).disabled?$(f):$('ctl').querySelector('.y,.w'))?.focus({preventScroll:true})}
+
+// ---------- прогресс ----------
+const key=(o,l)=>o.id+'-'+l,day=(d=0)=>{const t=new Date;t.setDate(t.getDate()+d);return`${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`};
+const state=(o,l)=>{const r=prog[key(o,l)];return!r||!r.t?'':!r.s?'half':r.d<=day()?'due':'ok'};
+const ST={'':'не начат',half:'начат',ok:'выучен',due:'пора повторить'};
+const dot=(o,l)=>`<span class="st ${state(o,l)}"></span>`;
+function save(clean){
+  const k=key(O(),S.l),s=clean?(prog[k]?.s||0)+1:0,w=[1,3,7,14,30][Math.min(s,5)-1]||0;
+  prog[k]={s,t:Date.now(),d:day(w)};run.next={1:'завтра',3:'через три дня',7:'через неделю',14:'через две недели',30:'через месяц'}[w];
+  ls.set('debut-progress',prog);cloud?.(k)}
+function counts(){
+  let ok=0;const due=[];D.forEach((o,i)=>o.L.forEach((_,l)=>{const s=state(o,l);if(s==='ok'||s==='due')ok++;if(s==='due')due.push([i,l])}));
+  $('cnt').textContent=`Выучено ${ok} из ${TOTAL}`;
+  $('due').hidden=!due.length;$('due').textContent=`Повторить сегодня: ${due.length}`;$('due').onclick=()=>{review=true;S.mode='train';open(...due[0]);up()}}
+
+// ---------- списки ----------
+function lines(){
+  $('lines').innerHTML=O().L.map((l,i)=>`<button class="ln" data-l="${i}"${i===S.l?' aria-current="true"':''}><span class="st ${state(O(),i)}" role="img" aria-label="${ST[state(O(),i)]}"></span><strong>${l.n}${l.t?'<em>ловушка</em>':''}</strong><small>${tx(l.a)}</small></button>`).join('');
+  const o=O(),li=a=>`<ul>${a.map(s=>`<li>${tx(s)}</li>`).join('')}</ul>`,q=o.g==='m';
+  $('info').innerHTML=`<h3>Идея дебюта</h3><p>${tx(o.idea)}</p><p class="fit">${tx(o.fit)}${o.eco?' Коды в справочниках: '+o.eco+'.':''}</p><div class="two"><div><h3>${q?'Если атакуете':'План белых'}</h3>${li(o.W)}</div><div><h3>${q?'Если защищаетесь':'План чёрных'}</h3>${li(o.B)}</div></div>`}
+function mini(f){let r=0,c=0,h='';for(const ch of f){if(ch==='/'){r++;c=0}else if(ch>0)c+=+ch;else{h+=`<use href="#${ch<'a'?'w'+ch:'b'+ch.toUpperCase()}" x="${c}" y="${r}" width="1" height="1"/>`;c++}}
+  return`<svg viewBox="0 0 8 8" aria-hidden="true">${SQ}${h}</svg>`}
+function catalog(){
+  $('chips').innerHTML=[['*','Все'],...G].map(([k,n])=>`<button data-f="${k}" aria-pressed="${S.filter===k}">${n}</button>`).join('');
+  const card=(o,i)=>`<button class="card" data-o="${i}"${i===S.o?' aria-current="true"':''}>${mini(o.f)}<span class="cond">${o.n}</span><small>${LVL[o.lvl]}, ${o.L.length} ${plural(o.L.length,'вариант','варианта','вариантов')}</small><span class="dots" aria-hidden="true">${o.L.map((_,l)=>dot(o,l)).join('')}</span></button>`;
+  const trap=(o,i,l,k)=>`<button class="card" data-o="${i}" data-l="${k}"${i===S.o&&k===S.l?' aria-current="true"':''}>${mini(l.f)}<span class="cond">${l.n}</span><small>${o.g==='m'?'За ':o.n+', за '}${l.s==='w'?'белых':'чёрных'}</small></button>`;
+  $('cat').innerHTML=G.filter(([k])=>S.filter==='*'||S.filter===k).map(([k,n])=>`<div class="sec"><h3>${n}</h3><div class="grid">${k==='m'?D.flatMap((o,i)=>o.L.map((l,j)=>[l,j]).filter(([l])=>l.t||o.g==='m').map(([l,j])=>[o.g==='m'?0:1,trap(o,i,l,j)])).sort((a,b)=>a[0]-b[0]).map(x=>x[1]).join(''):D.map((o,i)=>o.g===k?card(o,i):'').join('')}</div></div>`).join('')}
+
+// ---------- управление ----------
+function draw(){place(pos().b);marks();say();moves();ctl();$('mLearn').setAttribute('aria-pressed',S.mode==='learn');$('mTrain').setAttribute('aria-pressed',S.mode==='train');board.classList.toggle('train',S.mode==='train')}
+function head(){const o=O(),l=L();$('nm').textContent=o.n;$('sub').textContent=`${l.n}. Играем ${l.s==='w'?'белыми':'чёрными'}`}
+const up=()=>scrollTo({top:0,behavior:still.matches?'auto':'smooth'});
+const stop=()=>{tick++;sel=bad=drag=null;hint=0;board.querySelector('.pick')?.remove()};
+function open(o,l=0,p){
+  stop();S.o=o;S.l=l;S.flip=L().s==='b';build();S.p=S.mode==='learn'?Math.min(p??(l?0:D[o].key),N()):0;
+  head();frame();lines();catalog();
+  try{history.replaceState(null,'','#'+O().id)}catch{}
+  S.mode==='train'?begin():draw()}
+function begin(){stop();run={err:0,hints:0,done:false};S.p=0;draw();if(!mine())later(600)}
+const later=ms=>{const t=++tick;setTimeout(()=>{if(t===tick)reply()},ms)};
+function reply(){S.p++;if(S.p>=N())finish();draw()}
+function finish(){run.done=true;save(!run.err&&!run.hints);counts();lines();catalog()}
+function mode(m){if(m===S.mode)return;const p=S.p;S.mode=m;if(m==='train')begin();else{stop();S.p=run?.done||p?Math.min(p,N()):0;draw()}}
+function step(d){if(S.mode!=='learn')return;const p=Math.max(0,Math.min(N(),S.p+d));if(p!==S.p){S.p=p;draw()}}
+function following(){
+  const all=D.flatMap((o,i)=>o.L.map((_,l)=>[i,l])),k=all.findIndex(([i,l])=>i===S.o&&l===S.l),rest=[...all.slice(k+1),...all.slice(0,k)],is=(...w)=>rest.find(([i,l])=>w.includes(state(D[i],l)));
+  const next=review&&is('due');if(!next)review=false;
+  open(...(next||is('','half','due')||rest[0]),S.mode==='learn'?0:undefined)}
+
+function attempt(from,to){
+  const ms=legal().filter(m=>m.from===from&&m.to===to);sel=null;
+  if(!ms.length)return draw();
+  if(ms.length===1)return go(ms[0]);
+  const c=ms[0].color,el=document.createElement('div');el.className='pick';
+  el.innerHTML=[['q','ферзь'],['r','ладья'],['b','слон'],['n','конь']].map(([t,n])=>`<button data-t="${t}" aria-label="Превратить в: ${n}">${use(c+t.toUpperCase())}</button>`).join('');
+  el.onpointerdown=e=>e.stopPropagation();
+  el.onclick=e=>{e.stopPropagation();const t=e.target.closest('button')?.dataset.t;el.remove();t?go(ms.find(m=>m.promotion===t)):draw()};
+  marks();board.append(el);el.querySelector('button').focus({preventScroll:true})}
+function go(m){
+  if(m.san===L().m[S.p]){hint=0;S.p++;if(S.p>=N()){finish();draw()}else{draw();later(650)}return}
+  const g=new Chess(P[S.p].fen),before=S.p,done=g.move(m.san),q=snap(g,done),t=table(before);
+  const list=legal().map(x=>x.from+x.to+(x.promotion||'')).sort(),val=i=>A64.indexOf(t[i*3])/63*2-1;
+  let best=-1,v=0,rep='';
+  if(t){for(let i=0;i<list.length;i++)best=Math.max(best,val(i));const i=list.indexOf(m.from+m.to+(m.promotion||''));v=val(i);
+    const sq=k=>{const n=A64.indexOf(t[i*3+k]);return'abcdefgh'[n%8]+((n>>3)+1)};
+    if(t[i*3+1]!==t[i*3+2])rep=sq(1)+sq(2)}
+  const other=O().L.find((l,i)=>i!==S.l&&same(l,L(),before)&&l.m[before]===m.san&&l.s===L().s),d=best-v,soft=!!other||d<.09;
+  let text,head=mv(m.san);
+  if(other)text=`Этот ход ведёт в вариант «${other.n}». Сейчас учим другой.`;
+  else if(d<.09)text='Хороший ход, но в этом варианте учим другой.';
+  else if(v<-.6)text='Грубая ошибка: позиция почти проиграна.';
+  else if(v<-.25)text='Ошибка: соперник получает перевес.';
+  else if(d>.3)text='Ход не проигрывает, но есть намного сильнее.';
+  else text='Можно, но есть ход сильнее.';
+  if(rep&&!soft){const r=new Chess(q.fen).moves({verbose:true}).find(x=>x.from+x.to===rep);if(r)text+=` Лучший ответ: <b>${(r.color==='b'?'…':'')+mv(r.san)}</b>.`;else rep=''}
+  if(!soft)run.err++;
+  bad={pos:q,soft,head,text,reply:soft?'':rep};hint=0;draw()}
+const back=()=>{bad=null;draw()};
+
+const spot=e=>{const r=board.getBoundingClientRect();let x=Math.floor((e.clientX-r.left)/r.width*8),y=Math.floor((e.clientY-r.top)/r.height*8);if(x<0||y<0||x>7||y>7)return null;if(S.flip){x=7-x;y=7-y}return'abcdefgh'[x]+(8-y)};
+const own=s=>s&&P[S.p].b.get(s)?.[0]===L().s;
+board.onpointerdown=e=>{
+  if(S.mode!=='train'||e.button)return;
+  if(bad)return back();
+  if(!mine())return;
+  const s=spot(e);cur=null;
+  if(sel&&s!==sel&&legal().some(m=>m.from===sel&&m.to===s))return attempt(sel,s);
+  if(own(s)){const again=sel===s;sel=s;const it=els.find(x=>x.s===s);drag={el:it.el,s,again,x:e.clientX,y:e.clientY,on:false};try{board.setPointerCapture(e.pointerId)}catch{}}else sel=null;
+  marks()};
+board.onpointermove=e=>{
+  if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(!drag.on&&Math.hypot(dx,dy)<5)return;
+  drag.on=true;drag.el.classList.add('drag');const r=board.getBoundingClientRect(),k=r.width/8;
+  drag.el.style.transform=`translate(${e.clientX-r.left-k/2}px,${e.clientY-r.top-k/2}px)`};
+board.onpointerup=board.onpointercancel=e=>{
+  if(!drag)return;const d=drag;drag=null;d.el.classList.remove('drag');
+  if(d.on){const s=e.type==='pointerup'?spot(e):null;d.el.style.transform=at(d.s);if(s&&s!==d.s&&legal().some(m=>m.from===d.s&&m.to===s))attempt(d.s,s);else{sel=null;marks()}}
+  else if(d.again){sel=null;marks()}};
+board.onclick=()=>{if(S.mode==='learn')step(1)};
+board.onkeydown=e=>{
+  const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+  if(S.mode!=='train')return;
+  if(d){e.preventDefault();e.stopPropagation();const[x,y]=cur?xy(cur):[4,6],a=cur?Math.max(0,Math.min(7,x+d[0])):x,b=cur?Math.max(0,Math.min(7,y+d[1])):y;cur='abcdefgh'[S.flip?7-a:a]+(S.flip?b+1:8-b);marks()}
+  else if(e.key==='Enter'||e.key===' '){e.preventDefault();if(bad)return back();if(!mine()||!cur)return;
+    if(sel&&legal().some(m=>m.from===sel&&m.to===cur))attempt(sel,cur);else{sel=own(cur)&&sel!==cur?cur:null;marks()}}
+  else if(e.key==='Escape'){sel=null;marks()}};
+addEventListener('keydown',e=>{if(S.mode!=='learn'||e.altKey||e.ctrlKey||e.metaKey||/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName))return;
+  if(e.key==='ArrowRight'){e.preventDefault();step(1)}else if(e.key==='ArrowLeft'){e.preventDefault();step(-1)}});
+$('ctl').onclick=e=>{const id=e.target.closest('button')?.id;
+  ({cFirst(){S.p=0;draw()},cPrev(){step(-1)},cNext(){step(1)},cTry(){mode('train')},cBack:back,cNew:following,cAgain:begin,
+    cHint(){if(!mine())return;if(!hint)run.hints++;hint++;marks();ctl()},
+    cFlip(){S.flip=!S.flip;frame();els.forEach(x=>x.el.style.transform=at(x.s));marks()}})[id]?.()};
+$('mLearn').onclick=()=>mode('learn');$('mTrain').onclick=()=>mode('train');
+$('moves').onclick=e=>{const p=e.target.closest('button')?.dataset.p;if(p&&S.mode==='learn'){S.p=+p;draw()}};
+$('lines').onclick=e=>{const b=e.target.closest('button');if(b){review=false;open(S.o,+b.dataset.l,0);if(innerWidth<680)up()}};
+$('chips').onclick=e=>{const f=e.target.closest('button')?.dataset.f;if(f){S.filter=f;catalog();$('chips').querySelector(`[data-f="${f}"]`).focus({preventScroll:true})}};
+$('cat').onclick=e=>{const b=e.target.closest('button');if(b){review=false;open(+b.dataset.o,+(b.dataset.l||0),b.dataset.l?0:undefined);up()}};
+const nota=()=>{$('nota').textContent='Запись ходов: '+(lat?'Nf3, Bc4':'Кf3, Сc4');$('key').textContent=lat?'K король, Q ферзь, R ладья, B слон, N конь.':'Кр король, Ф ферзь, Л ладья, С слон, К конь.'};
+$('nota').onclick=()=>{lat=!lat;ls.set('debut-lat',lat);nota();lines();draw()};
+let sure=0;$('reset').onclick=()=>{if(!sure){$('reset').textContent='Точно сбросить? Нажмите ещё раз';sure=setTimeout(()=>{sure=0;$('reset').textContent='Сбросить прогресс'},4000);return}
+  clearTimeout(sure);sure=0;for(const k in prog)prog[k]={s:0,t:0,d:'',x:Date.now()};ls.set('debut-progress',prog);cloud?.('*');counts();lines();catalog();$('reset').textContent='Прогресс сброшен'};
+
+// ---------- запуск ----------
+const byHash=()=>D.findIndex(o=>o.id===location.hash.slice(1));
+addEventListener('hashchange',()=>{const i=byHash();if(i>=0&&i!==S.o){open(i);up()}});
+function start(d={}){
+  d=d||{};const i=byHash();
+  if(D[d.o]?.L[d.l]&&(i<0||i===d.o)){S.mode='learn';S.filter=d.filter||'*';open(d.o,d.l,d.p);if(d.mode==='train')mode('train')}
+  else open(i<0?0:i);
+  counts();nota()}
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({o:S.o,l:S.l,p:S.p,mode:S.mode,filter:S.filter}));
+hot?.ready?hot.ready(start):start(hot?.data);
+
+// Прогресс хранится в браузере, а для вошедших в Claude ещё и в базе страницы: он виден только самому человеку.
+(async()=>{
+  const c=window.claude;if(!c?.use)return;
+  const[db,user]=await Promise.all([c.use('db'),c.use('user')]);const id=db&&user&&await user.id();if(!id)return;
+  const ref=db.doc(`data/users/${id}/progress`),newest=r=>Math.max(r?.t||0,r?.x||0);let ready=false,exists=false,q=Promise.resolve();const wait=new Set;
+  const push=k=>{q=q.then(async()=>{const v=k==='*'?{...prog}:{[k]:prog[k]};if(exists)await ref.update({lines:v});else{await ref.set({lines:{...prog}});exists=true}}).catch(()=>{})};
+  cloud=k=>ready?push(k):wait.add(k);
+  ref.onSnapshot(s=>{
+    const r=s.data()?.lines||{};let ch=false;
+    for(const k in r)if(newest(r[k])>newest(prog[k])){prog[k]={...r[k]};ch=true}
+    if(ch){ls.set('debut-progress',prog);counts();lines();catalog()}
+    if(!s.metadata.fromCache){exists=s.exists;if(!ready){ready=true;wait.forEach(push);wait.clear()}}
+  },()=>{cloud=null})})().catch(()=>{});
+})();
+</script>

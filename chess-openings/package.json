@@ -1,0 +1,15 @@
+{
+  "name": "chess-openings",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "engine": "node src/engine.mjs",
+    "check": "node src/parse.mjs && node src/check.mjs",
+    "build": "node src/build.mjs"
+  },
+  "devDependencies": {
+    "@fortawesome/free-solid-svg-icons": "7.3.1",
+    "chess.js": "1.4.0",
+    "esbuild": "0.28.2"
+  }
+}
