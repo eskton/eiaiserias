@@ -1,6 +1,6 @@
 // Чекер колоды для Clash Royale: сервер и страница в одном файле.
 //   Cloudflare Workers: вставь этот файл в редактор воркера, ключ положи в секрет CR_TOKEN.
-//   Свой компьютер: положи ключ в token.txt рядом и запусти  node local.mjs
+//   Свой компьютер: node local.mjs, ключ спросит при первом запуске.
 // Сервер только передаёт запросы официальному API и прячет ключ. Поиск идёт в браузере.
 
 const PROXY = 'https://proxy.royaleapi.dev/v1'; // постоянный IP 45.79.218.79, его и указывают в ключе
@@ -47,6 +47,7 @@ const PAGE = String.raw`<!DOCTYPE html>
 <title>Чекер колоды</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1239a5">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231239a5'/%3E%3Crect x='9' y='5' width='14' height='20' rx='3' fill='%23fff'/%3E%3Ccircle cx='10' cy='8' r='5' fill='%23c21fdc'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800&display=swap">
 <style>
 :root{color-scheme:dark;--bg:#1239a5;--tray:#1f55d6;--line:#6f9bff;--el:#c21fdc;--ink:#fff;--mute:#c9d8ff}
@@ -56,13 +57,22 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Rubik,system-
 h1,h2,p,ol,ul{margin:0;padding:0}ol,ul{list-style:none}
 .in{max-width:760px;margin:auto;padding:12px 14px}
 header{position:sticky;top:0;z-index:2;background:var(--tray);border-bottom:2px solid var(--line)}
-form{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end}
+form{display:grid;grid-template-columns:1fr 1fr auto auto;gap:8px;align-items:end}
 label{font-size:14px;font-weight:600}
 input,button{font:inherit;min-height:48px;border-radius:10px}
 input{display:block;width:100%;margin-top:3px;padding:0 12px;border:2px solid var(--line);background:#fff;color:#0b1f5c;font-weight:600}
 input::placeholder{color:#5d6da0;font-weight:400}
+fieldset{display:flex;margin:0;padding:0;border:2px solid var(--line);border-radius:10px;overflow:hidden}
+legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+fieldset label{flex:1 1 auto;position:relative;font-size:14px}
+fieldset input{position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;opacity:0;cursor:pointer}
+fieldset span{display:grid;place-items:center;min-height:44px;padding:0 7px}
+fieldset input:checked+span{background:#fff;color:#0b1f5c}
+fieldset input:focus-visible+span{box-shadow:inset 0 0 0 3px var(--el)}
 button{border:2px solid var(--line);background:none;color:inherit;padding:0 16px;font-weight:600;cursor:pointer}
-form button{background:var(--el);border-color:#fff;font-weight:800}
+form button,.btn{background:var(--el);border-color:#fff;font-weight:800}
+.btn{display:inline-grid;place-items:center;min-height:48px;padding:0 16px;border:2px solid #fff;border-radius:10px;text-decoration:none}
+#ra,#more{margin-top:12px}
 :is(input,button,a):focus-visible{outline:3px solid #fff;outline-offset:2px}
 a{color:inherit}
 #s{min-height:24px;font-weight:600}
@@ -85,22 +95,29 @@ h2{font-size:20px;font-weight:800;margin:26px 0 2px}
 .like button{min-height:44px;font-size:15px;text-align:left}
 .like button[aria-current=true]{background:#fff;color:#0b1f5c}
 footer{padding-bottom:30px;font-size:14px;color:var(--mute)}
-@media(max-width:560px){form{grid-template-columns:1fr 1fr}form button{grid-column:1/-1;min-height:44px}.small{grid-template-columns:repeat(8,1fr)}}
+@media(max-width:680px){form{grid-template-columns:repeat(6,1fr)}form>label{grid-column:span 3}fieldset{grid-column:span 4}form button{grid-column:span 2;padding:0 6px}}
+@media(max-width:350px){fieldset,form button{grid-column:1/-1}}
+@media(max-height:560px){header{position:static}}
+@media(max-height:560px) and (min-width:600px){.deck{grid-template-columns:repeat(8,1fr);gap:4px;padding:6px}}
 </style>
 </head>
 <body>
 <header><form class="in" id="f" autocomplete="off">
   <label>Ник соперника<input id="n" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next" maxlength="30" autofocus></label>
-  <label>Его клан<input id="c" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="30" placeholder="можно часть"></label>
-  <button id="go">Показать колоду</button>
+  <label>Его клан<input id="c" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="30" placeholder="целиком"></label>
+  <fieldset id="mode"><legend>Режим</legend>
+    <label><input type="radio" name="mode" value="ladder" checked><span>Кубки</span></label><label><input type="radio" name="mode" value="ranked"><span>Рейтинг</span></label><label><input type="radio" name="mode" value="event"><span>Событие</span></label>
+  </fieldset>
+  <button id="go">Показать</button>
 </form></header>
 <main class="in">
-  <p id="s" role="status">Впиши ник и клан с экрана начала боя. Если знаешь тег, впиши его в поле ника вместе с #.</p>
-  <button id="more" hidden>Искать в других кланах</button>
+  <p id="s" role="status">Впиши ник и клан с экрана начала боя и выбери режим. Если клана нет, оставь поле пустым. Если знаешь тег, впиши его в поле ника вместе с #.</p>
+  <a id="ra" class="btn" target="_blank" rel="noopener" hidden>Искать ник на RoyaleAPI</a>
   <div id="r"></div>
   <div id="l" hidden><h2>Не тот игрок?</h2><div class="like" id="lb"></div></div>
+  <button id="more" hidden></button>
 </main>
-<footer class="in">Метки «эво» и «герой» — догадка по месту карты в колоде. Жёлтой рамкой обведены карты, которыми обычно ломают башни.<br>
+<footer class="in">Жёлтой рамкой обведены карты, которыми обычно ломают башни. Чекер видит прошлые бои, а не этот: колоду могли сменить. В войне кланов колоды не повторяются, там угадать нельзя.<br>
 Материал неофициальный и не одобрен Supercell. Подробнее: <a href="https://supercell.com/en/fan-content-policy/">правила фан-контента</a>.</footer>
 <script>
 {
@@ -114,7 +131,7 @@ const cups=n=>nf.format(n)+' '+word(n,'кубок','кубка','кубков');
 
 /* ---------- сравнение ников: регистр, значки, похожие буквы, опечатки ---------- */
 const LOOK={'а':'a','в':'b','е':'e','к':'k','м':'m','н':'h','о':'o','р':'p','с':'c','т':'t','у':'y','х':'x','і':'l','i':'l','1':'l','0':'o'};
-const norm=s=>[...String(s).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')].map(c=>LOOK[c]||c).join('');
+const norm=s=>[...String(s).replace(/[™®©]/g,'').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')].map(c=>LOOK[c]||c).join('');
 function dist(a,b){
   if(Math.abs(a.length-b.length)>2)return 9;
   let p=Array.from({length:b.length+1},(_,i)=>i);
@@ -131,8 +148,11 @@ function rank(q,s){
 }
 
 /* ---------- запросы ---------- */
-async function api(path,signal){
-  let r; try{r=await fetch('api/'+path,{signal})}catch(e){throw e.name==='AbortError'?e:{status:0}}
+async function api(path,signal,again=true){
+  let r; try{r=await fetch('api/'+path,{signal})}catch(e){if(e.name==='AbortError')throw e;r={status:0}}
+  /* посредник изредка отвечает ошибкой 5xx, со второго раза обычно проходит */
+  if(again&&(!r.status||r.status>=500&&r.status!==503)){await new Promise(f=>setTimeout(f,300));return api(path,signal,false)}
+  if(!r.status)throw {status:0};
   const j=await r.json().catch(()=>null);
   if(!r.ok)throw {status:r.status,why:((j&&(j.reason||''))+' '+(j&&(j.message||''))).trim()};
   return j;
@@ -154,81 +174,92 @@ function fail(e){
 let ctl=null, job=null;
 async function search(name,clan){
   if(ctl)ctl.abort(); ctl=new AbortController();
-  const me=job={name,clan,queue:[],found:[],open:null,t:performance.now(),seen:0,exact:[]};
-  $('r').replaceChildren(); $('l').hidden=$('more').hidden=true;
+  const me=job={name,clan,queue:[],found:[],open:null,t:performance.now(),seen:0};
+  $('r').replaceChildren(); $('l').hidden=$('more').hidden=$('ra').hidden=true;
+  $('ra').href='https://royaleapi.com/player/search/results?q='+encodeURIComponent(name);
   const tag=name.startsWith('#')?name.slice(1).toUpperCase().replace(/O/g,'0'):'';
   if(tag){
     if(!/^[0289CGJLPQRUVY]{3,14}$/.test(tag))return say('В теге есть лишний символ. Бывают только цифры 0, 2, 8, 9 и буквы C G J L P Q R U V Y.');
     say('Открываю профиль…'); return show({tag:'#'+tag,name:''},me);
   }
   if(!name)return say('Впиши ник соперника.');
-  if([...clan].length<3)return say('Впиши клан соперника, хотя бы 3 буквы. По одному нику искать нельзя: игра этого не даёт.');
+  if([...clan].length<3){$('ra').hidden=false;return say(clan?'От названия клана нужно хотя бы 3 буквы.':'Без клана игра искать не даёт. Попробуй найти ник на RoyaleAPI, там поиск по их базе.')}
   say('Ищу клан…');
   try{
     const res=await api('clans?name='+encodeURIComponent(clan),ctl.signal);
-    me.queue=(res.items||[]).map(c=>({tag:c.tag,name:c.name,members:c.members||0,score:c.clanScore||0,s:rank(clan,c.name)}))
+    me.queue=(res.items||[]).map(c=>({tag:c.tag,name:c.name,members:c.members||0,score:c.clanScore||0,s:Math.min(3,rank(clan,c.name))}))
       .sort((a,b)=>b.s-a.s||b.members-a.members||b.score-a.score);
-    if(!me.queue.length)return say('Клан не найден. Проверь буквы или впиши только часть названия.');
-    await scan(me,40);
+    if(!me.queue.length){$('ra').hidden=false;return say('Клан не найден. Впиши название как в игре, вместе со знаками вроде _ . $')}
+    await scan(me,90);
   }catch(e){fail(e)}
 }
-async function scan(me,count){
-  const part=me.queue.splice(0,count), sig=ctl.signal; let i=0, done=false, err=null;
-  $('more').hidden=true;
-  const best=()=>me.found.sort((a,b)=>b.s-a.s||b.c-a.c||b.trophies-a.trophies)[0];
-  const worker=async()=>{
-    while(i<part.length&&!done&&me===job){
+const level=x=>(x.on?100:0)+(x.s||0)*10+(x.c||0);
+async function scan(me,count,all){
+  const part=me.queue.splice(0,count), sig=ctl.signal, same=part.filter(c=>c.s===3).length; let i=0, stop=false, err=null;
+  /* соперник сейчас в игре, поэтому тех, кто давно не заходил, ставим ниже */
+  const best=()=>me.found.sort((a,b)=>level(b)-level(a)||b.seen-a.seen)[0];
+  const open=ok=>{const b=best();if(b&&ok(b)&&!me.manual&&(!me.open||level(b)>me.level)){show(b,me);return true}};
+  const wave=end=>Promise.all(Array.from({length:10},async()=>{
+    while(i<end&&!stop&&me===job){
       const c=part[i++]; let list;
       try{list=(await api('clans/'+c.tag.slice(1)+'/members',sig)).items||[]}
-      catch(e){if(e.name==='AbortError')return; if(e.status===404)continue; err=e; if([403,429,500,503].includes(e.status)){done=true} continue}
+      catch(e){if(e.name==='AbortError')return; if(e.status===404)continue; err=e; if([403,429,500,503].includes(e.status))stop=true; continue}
       me.seen++;
       for(const m of list){
-        const s=rank(me.name,m.name);
-        if(s)me.found.push({tag:m.tag,name:m.name,trophies:m.trophies||0,clan:c.name,s,c:c.s});
+        const s=rank(me.name,m.name), seen=when(m.lastSeen);
+        if(s)me.found.push({tag:m.tag,name:m.name,trophies:m.trophies||0,clan:c.name,s,c:c.s,seen,on:!seen||Date.now()-seen<6*36e5});
       }
-      if(me.found.some(x=>x.s>=3&&x.c>=3)&&!me.open){show(best(),me)}
-      if(me.found.some(x=>x.s===4&&x.c>=3)&&me.seen>=Math.min(part.length,8))done=true;
-      if(!me.open)say('Ищу ник в кланах: '+me.seen+' из '+part.length+'…');
+      if(!open(b=>b.s>2&&b.on)&&!me.open)say('Ищу ник в кланах: '+me.seen+' из '+part.length+'…');
     }
-  };
-  await Promise.all(Array.from({length:10},worker));
+  }));
+  /* сначала кланы с точно таким названием, потом похожие; нашли — дальше не идём */
+  for(const [n,enough] of [[Math.max(same,4),x=>x.s>1&&x.c===3],[40,x=>x.s>2&&x.c===2],[part.length,()=>false]]){
+    await wave(Math.min(part.length,n)); open(b=>b.c===3&&b.on);
+    if(!all&&me.found.some(x=>x.on&&enough(x)))break;
+  }
   if(me!==job||sig.aborted)return;
-  const b=best(); if(b&&!me.manual&&(!me.open||b.s*10+b.c>me.level))show(b,me);
-  if(!me.found.length)err&&!me.seen?fail(err):say('Ник «'+me.name+'» не нашёлся в '+me.seen+' '+word(me.seen,'клане','кланах','кланах')+'. Проверь ник или впиши только его часть.');
-  $('more').hidden=!me.queue.length||me.found.some(x=>x.s>=3&&x.c>=3);
-  likes(me);
+  me.queue.unshift(...part.slice(i)); open(()=>true); likes(me);
+  if(!me.found.length){
+    $('ra').hidden=false;
+    if(err&&(stop||!me.seen))fail(err); else say('Ник «'+me.name+'» не нашёлся в '+me.seen+' '+word(me.seen,'клане','кланах','кланах')+'. Проверь, что ник и клан вписаны целиком, как в игре.');
+  }
+  $('more').hidden=!me.queue.length; $('more').disabled=false; $('more').textContent='Искать в других кланах';
 }
 function likes(me){
   const list=me.found.filter((x,i,a)=>a.findIndex(y=>y.tag===x.tag)===i).slice(0,8);
   $('l').hidden=list.length<2;
   $('lb').replaceChildren(...list.map(p=>{
-    const b=el('button','',p.name+' · '+p.clan+(p.trophies?' · '+cups(p.trophies):''));
+    const b=el('button','',p.name+' · '+p.clan+(p.trophies?' · '+cups(p.trophies):'')+(p.seen?' · входил '+ago(p.seen):''));
     b.type='button'; b.setAttribute('aria-current',String(me.open===p.tag)); b.onclick=()=>{me.manual=true;show(p,me);scrollTo(0,0)}; return b;
   }));
 }
 
 /* ---------- игрок и его колоды ---------- */
 async function show(p,me){
-  me.open=p.tag; me.level=(p.s||0)*10+(p.c||0); likes(me);
+  me.open=p.tag; me.level=level(p); likes(me);
   const id=p.tag.slice(1), sig=ctl.signal;
   say('Нашёл'+(p.name?' '+p.name:'')+', открываю колоду…');
   try{
-    const [pl,log]=await Promise.all([api('players/'+id,sig),api('players/'+id+'/battlelog',sig).catch(e=>{if(e.name==='AbortError')throw e;return []})]);
+    const [pl,log]=await Promise.all([api('players/'+id,sig),api('players/'+id+'/battlelog',sig).catch(e=>{if(e.name==='AbortError')throw e})]);
     if(me!==job||me.open!==p.tag)return;
-    draw(pl,Array.isArray(log)?log:[]);
-    say('Готово за '+((performance.now()-me.t)/1000).toFixed(1).replace('.',',')+' с');
+    me.data=[pl,log]; draw(...me.data);
+    if(innerHeight<=560)$('r').scrollIntoView();
+    say(p.on===false?'Готово, но он давно не заходил в игру. Скорее всего, это тёзка.':p.s<3?'Готово, но ник совпал не точно. Проверь, он ли это.'
+      :'Готово за '+((performance.now()-me.t)/1000).toFixed(1).replace('.',',')+' с');
   }catch(e){if(me===job&&me.open===p.tag)fail(e)}
 }
 const WIN=new Set(['Hog Rider','Royal Giant','Giant','Golem','Lava Hound','Balloon','X-Bow','Mortar','Miner','Graveyard','Goblin Barrel','Ram Rider','Battle Ram','Royal Hogs','Elixir Golem','Electro Giant','Goblin Giant','Three Musketeers','Wall Breakers','Skeleton Barrel','Goblin Drill']);
-/* первая ячейка — эволюция, вторая — герой, третья — любое из двух */
-function form(c,i){
-  const v=c.evolutionLevel||0;
-  return i===0?(v&1?'эво':''):i===1?(v&2?'герой':''):i===2?(v===3?'эво/герой':v===2?'герой':v===1?'эво':''):'';
+/* В истории боёв стоит форма, которую карта реально имела. В профиле — все открытые формы,
+   поэтому там угадываем по ячейке: первая — эволюция, вторая — герой, третья — любая. */
+function form(c,i,real){
+  const v=c.evolutionLevel||0; if(!v||i>2)return '';
+  if(real)return v===1?'эво':v===2?'герой':'';
+  return i===0?(v&1?'эво':''):i===1?(v&2?'герой':'эво'):v===3?'':v===2?'герой':'эво';
 }
-function deck(cards,small){
+function deck(cards,small,real){
   const ol=el('ol',small?'deck small':'deck');
   ol.append(...cards.map((c,i)=>{
-    const li=el('li',WIN.has(c.name)?'win':''), f=form(c,i), u=c.iconUrls||{};
+    const li=el('li',WIN.has(c.name)?'win':''), f=form(c,i,real), u=c.iconUrls||{};
     const src=(f==='эво'&&u.evolutionMedium)||(f==='герой'&&u.heroMedium)||u.medium||'';
     const name=el('span','no',c.name); li.append(name); /* название видно сразу, картинка ляжет сверху */
     if(/^https:\/\//.test(src)){const im=el('img');im.alt='';im.title=c.name;im.onload=()=>li.classList.add('ok');im.onerror=()=>im.remove();im.src=src;li.append(im)}
@@ -244,48 +275,62 @@ function ago(t){
   const m=Math.max(0,Math.round((Date.now()-t)/6e4)), h=Math.round(m/60), d=Math.round(h/24);
   return m<60?m+' мин назад':h<48?h+' ч назад':d+' '+word(d,'день','дня','дней')+' назад';
 }
-/* Собираем колоды из последних боёв. Режимы, где колоду выдаёт игра, пропускаем. */
-function used(log,tag){
-  const map=new Map(); let total=0;
-  for(const b of log){
-    const sel=b.deckSelection||''; if(/draft|predefined/i.test(sel)||sel==='pick')continue;
-    const me=(b.team||[]).find(x=>x.tag===tag)||(b.team||[])[0]; if(!me)continue;
-    const sets=me.rounds&&me.rounds.length?me.rounds.map(r=>r.cards||[]):[me.cards||[]];
-    const op=(b.opponent||[])[0]||{}, won=(me.crowns||0)>(op.crowns||0), t=when(b.battleTime);
-    for(const cs of sets){
-      if(cs.length!==8)continue; total++;
-      const k=key(cs), d=map.get(k)||{k,cards:cs,n:0,w:0,duel:0,last:0};
-      d.n++; if(sets.length>1)d.duel++; else if(won)d.w++; if(t>d.last)d.last=t; map.set(k,d);
-    }
-  }
-  return {total,list:[...map.values()].sort((a,b)=>b.n-a.n||b.last-a.last)};
+/* Режим боя. Драфты и готовые колоды пропускаем: там карты выбирает игра. */
+function kind(b){
+  const n=b.gameMode&&b.gameMode.name||'', t=b.type||'', s=b.deckSelection||'';
+  if(s==='eventDeck')return 'event';
+  if(s&&s!=='collection')return '';
+  if(t==='boatBattle'||t.startsWith('riverRace'))return 'war';
+  return n.startsWith('Ranked')?'ranked':n==='Ladder'?'ladder':'other';
 }
-const played=(d,total)=>'играл ей '+d.n+' из '+total+' '+word(total,'боя','боёв','боёв')+(d.last?', последний раз '+ago(d.last):'');
+function battles(log,tag){
+  const out=[];
+  for(const b of log){
+    const c=kind(b), me=(b.team||[]).find(x=>x.tag===tag)||(b.team||[])[0];
+    if(!c||c==='war'||!me||(me.cards||[]).length!==8)continue;
+    out.push({c,cards:me.cards,k:key(me.cards),t:when(b.battleTime),tower:(me.supportCards||[])[0]});
+  }
+  return out.sort((a,b)=>b.t-a.t);
+}
+const fights=n=>n+' '+word(n,'боя','боёв','боёв');
 function facts(cards){
   const e=cards.map(c=>c.elixirCost).filter(x=>x!=null).sort((a,b)=>a-b), p=el('p','facts');
   if(e.length)p.append(el('span','','Средний эликсир '+(e.reduce((a,b)=>a+b,0)/e.length).toFixed(1).replace('.',',')),el('span','','Быстрый круг '+e.slice(0,4).reduce((a,b)=>a+b,0)));
   return p;
 }
+/* Первой показываем колоду прошлого боя в этом режиме: следующий бой почти всегда с ней же,
+   а профиль с ней часто расходится. */
 function draw(p,log){
-  const r=$('r'), now=p.currentDeck||[], u=used(log,p.tag), k=key(now), cur=u.list.find(d=>d.k===k);
+  const r=$('r'), mode=document.querySelector('[name=mode]:checked').value, all=battles(log||[],p.tag), mine=all.filter(b=>b.c===mode), base=mine.length?mine:all;
+  const prof=(p.currentDeck||[]).length===8?p.currentDeck:null, pk=prof&&key(prof);
+  const sets=new Map(); for(const b of base){const d=sets.get(b.k)||{...b,n:0};d.n++;sets.set(b.k,d)}
+  const main=mine.length||!prof?[...sets.values()][0]:null, cards=main?main.cards:prof;
   const who=el('div','who'); who.append(el('h1','',p.name),el('span','',[p.clan&&p.clan.name,p.trophies!=null&&cups(p.trophies)].filter(Boolean).join(' · ')));
   r.replaceChildren(who);
-  if(now.length){
-    r.append(el('p','','Колода сейчас'+(cur?': '+played(cur,u.total):u.total?': в последних боях её не было, смотри и колоды ниже':'')),deck(now));
-    const f=facts(now), tw=(p.currentDeckSupportCards||[])[0]; if(tw)f.append(el('span','','Башня: '+tw.name)); r.append(f);
-  }else r.append(el('p','','Текущая колода скрыта или пуста.'));
-  const rest=u.list.filter(d=>d.k!==k).slice(0,4);
-  if(rest.length){
-    r.append(el('h2','','Другие его колоды'));
-    for(const d of rest){const line=el('p','mute',played(d,u.total).replace(/^и/,'И')+(d.n-d.duel>0?', побед '+d.w:'')); line.style.marginTop='12px'; r.append(line,deck(d.cards,true))}
-  }else if(!u.total)r.append(el('p','mute','Последних боёв не видно, сравнить не с чем.'));
+  if(!cards)return r.append(el('p','','Ни боёв, ни колоды в профиле не видно.'));
+  const often=d=>'Играл ей '+d.n+' из '+fights(base.length), other=mine.length?'':' в других режимах';
+  r.append(el('p','',main?'С ней он был в прошлом бою, '+ago(main.t)+'. '+often(main)+other+'.'
+    :(!log?'История боёв не загрузилась':all.length?'В этом режиме он давно не играл':'Последних боёв не видно')+', поэтому это колода из профиля.'),deck(cards,false,!!main));
+  const f=facts(cards), tw=main?main.tower:(p.currentDeckSupportCards||[])[0]; if(tw)f.append(el('span','','Башня: '+tw.name)); r.append(f);
+  const more=[];
+  if(main&&prof&&pk!==main.k&&mode==='ladder')more.push(['Сейчас выбрана в профиле',prof,false]);
+  for(const d of [...sets.values()].filter(d=>d!==main&&(main||d.k!==pk)).sort((a,b)=>b.n-a.n||b.t-a.t).slice(0,3))more.push([often(d)+other+', последний раз '+ago(d.t),d.cards,true]);
+  if(more.length)r.append(el('h2','','Ещё может выйти с этой'));
+  for(const [t,d,real] of more){const l=el('p','mute',t);l.style.marginTop='12px';r.append(l,deck(d,true,real))}
 }
 
 /* ---------- форма ---------- */
 for(const id of ['n','c'])$(id).addEventListener('focus',()=>$(id).select());
 $('n').addEventListener('keydown',e=>{if(e.key==='Enter'&&!$('n').value.trim().startsWith('#')&&!$('c').value.trim()){e.preventDefault();$('c').focus()}});
+$('n').addEventListener('input',()=>{if(job&&job.open&&$('c').value.trim()===job.clan)$('c').value=''});
 $('f').onsubmit=e=>{e.preventDefault();if(document.activeElement)document.activeElement.blur();scrollTo(0,0);search($('n').value.trim(),$('c').value.trim())};
-$('more').onclick=()=>{const me=job;me.t=performance.now();scan(me,40).catch(fail)};
+try{const m=localStorage.getItem('mode'),x=m&&document.querySelector('[name=mode][value="'+m+'"]');if(x)x.checked=true}catch(e){}
+$('mode').addEventListener('change',e=>{try{localStorage.setItem('mode',e.target.value)}catch(x){}if(job&&job.data)draw(...job.data)});
+$('more').onclick=async()=>{
+  const me=job, was=me.found.length, b=$('more'); b.disabled=true; b.textContent='Ищу…';
+  await scan(me,40,true).catch(fail);
+  if(me===job&&me.open&&me.found.length===was&&!b.hidden)b.textContent='Там его нет. Искать дальше';
+};
 }
 </script>
 </body>
