@@ -1,0 +1,13 @@
+{
+  "name": "koloda",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@fontsource/noto-emoji": "5.3.3",
+    "@fontsource/rubik": "5.3.1",
+    "@napi-rs/canvas": "1.2.1"
+  }
+}

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Колода соперника на iPad</title>
-<meta name="claude:search" content="Пошаговая настройка плавающей кнопки для Clash Royale на iPad и iPhone: нажал в бою, и поверх игры видна колода соперника. На странице есть кнопка «Скопировать скрипт» для Scriptable, список действий для приложения «Команды» и рисунок арены, где кнопку можно нажать. Чекер колоды, deck checker.">
+<meta name="claude:search" content="Пошаговая настройка плавающей кнопки для Clash Royale на iPad и iPhone: нажал в бою, и поверх игры видна колода соперника. Поиск делает свой бесплатный сервер, команда собирается из четырёх действий в приложении «Команды». На рисунке арены кнопку можно нажать. Чекер колоды, deck checker.">
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;800&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0f1a2b);--ink:light-dark(#13233a,#eaf1fb);--soft:light-dark(#e6f0fd,#1a2a42);--line:light-dark(#c5d8f1,#30435f);--blue:light-dark(#1c66cf,#174f9f);--mag:light-dark(#a812b8,#e58bf5)}
@@ -16,12 +16,12 @@ header{background:var(--blue);color:#fff}header .in{display:grid;grid-template-c
 .pad svg{display:block;width:100%;border-radius:16px}.pad img{position:absolute;left:12%;right:12%;top:19%;width:76%;border-radius:14px;box-shadow:0 10px 30px #0009;transition:opacity .2s}.pad.off img{opacity:0}
 .dot{position:absolute;right:5%;bottom:27%;width:58px;height:58px;border-radius:18px;border:0;background:#1d2430d9;padding:0;cursor:pointer}.dot::before{content:"";position:absolute;inset:11px;border-radius:50%;background:#fff;box-shadow:0 0 0 5px #fff6}
 button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ffd43b;outline-offset:3px}
+.live{display:none}.on .live{display:block}.on .setup{display:none}form{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 12px}input{font:17px Rubik,system-ui,sans-serif;min-height:48px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);flex:1 1 180px}#shot{display:block;width:100%;max-width:460px;border-radius:14px}.addr{overflow-wrap:anywhere;font-weight:500}
 .hint{font-size:15px;text-align:center;margin:14px auto 0;max-width:none}
 ol{list-style:none;counter-reset:n;margin:0;padding:0}ol>li{counter-increment:n;display:grid;grid-template-columns:52px minmax(0,1fr);gap:16px;padding:24px 0;border-top:1px solid var(--line)}ol>li:first-child{border:0;padding-top:0}
 ol>li::before{content:counter(n);font-weight:800;font-size:26px;width:52px;height:52px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center}
-.go{font:500 17px/1.2 Rubik,system-ui,sans-serif;min-height:48px;padding:12px 20px;border:0;border-radius:12px;background:light-dark(#a812b8,#b423c6);color:#fff;cursor:pointer;margin:4px 8px 8px 0}
+.go{display:inline-block;text-decoration:none;font:500 17px/1.2 Rubik,system-ui,sans-serif;min-height:48px;padding:12px 20px;border:0;border-radius:12px;background:light-dark(#a812b8,#b423c6);color:#fff;cursor:pointer;margin:4px 8px 8px 0}
 .acts{display:grid;gap:8px;margin:6px 0 16px;max-width:640px}.acts div{background:var(--soft);border-radius:12px;padding:12px 16px}.acts b{display:block;font-weight:500}.acts span{font-size:15px}
-details{margin-top:6px}summary{cursor:pointer;min-height:44px;padding:10px 0;color:var(--mag)}textarea{width:100%;height:240px;font:13px/1.4 ui-monospace,Menlo,monospace;background:var(--soft);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px}
 .soft{background:var(--soft)}dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 40px;margin:0}dt{font-weight:500}dd{margin:2px 0 0;font-size:16px}
 @media(max-width:680px){header .in,dl{grid-template-columns:minmax(0,1fr)}ol>li{grid-template-columns:40px minmax(0,1fr);gap:12px}ol>li::before{width:40px;height:40px;font-size:20px}.pad{max-width:340px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -29,7 +29,7 @@ details{margin-top:6px}summary{cursor:pointer;min-height:44px;padding:10px 0;col
 <header class="band"><div class="in"><div>
 <h1>Колода соперника на iPad</h1>
 <p>Плавающая кнопка поверх Clash Royale. Нажал в начале боя, iPad сам прочитал ник и клан и показал, чем соперник играл в прошлом бою.</p>
-<p>Настроить нужно один раз, компьютер не нужен. На iPhone всё так же.</p>
+<p>Из игры выходить не нужно: считает твой маленький сервер, а не iPad. Настроить надо один раз, компьютер не нужен.</p>
 </div><div><div class="pad" id="pad">
 <svg viewBox="0 0 300 410" role="img" aria-label="Арена Clash Royale с ником соперника слева вверху">
 <defs><pattern id="g" width="30" height="30" patternUnits="userSpaceOnUse"><rect width="30" height="30" fill="#d9a066"/><path d="M0 0h15v15H0zM15 15h15v15H15z" fill="#cf9459"/></pattern><g id="t"><path d="M0 9h34v31H0z" fill="#9aa5b5"/><path d="M22 9h12v31H22z" fill="#7d889a"/><path d="M-3 2h40v11H-3z" fill="currentColor"/><path d="M8-9l5 6 4-9 4 9 5-6v13H8z" fill="#ffd43b"/></g></defs>
@@ -42,12 +42,19 @@ details{margin-top:6px}summary{cursor:pointer;min-height:44px;padding:10px 0;col
 <p class="hint">Нажми кружок. В игре будет такой же.</p></div></div></header>
 
 <main class="band"><div class="in"><h2>Настройка</h2><ol>
-<li><div><h3>Скопируй свой ключ игры</h3><p>Открой <a href="https://developer.clashroyale.com">developer.clashroyale.com</a>, войди, зайди в My Account и открой ключ. Скопируй длинную строку целиком.</p><p>Если ключа нет, нажми Create New Key и впиши IP <b>45.79.218.79</b>. С другим IP работать не будет.</p><button class="go" data-copy="45.79.218.79">Скопировать IP</button></div></li>
-<li><div><h3>Поставь Scriptable и вставь скрипт</h3><p>Приложение бесплатное: <a href="https://apps.apple.com/app/id1405459188">Scriptable в App Store</a>. Открой его, нажми «+», вставь скрипт и назови «Колода» (название меняется сверху).</p><button class="go" id="code">Скопировать скрипт</button><p>Нажми ▶ и вставь ключ. Потом впиши ник и клан любого игрока, хоть свой. Появилась картинка с колодой — значит, ключ работает.</p><details><summary>Показать скрипт</summary><textarea id="src" readonly aria-label="Текст скрипта">Загружается…</textarea></details></div></li>
-<li><div><h3>Собери команду</h3><p>Открой приложение «Команды», нажми «+» и добавь пять действий в таком порядке. Ищи их по названию.</p><div class="acts">
+<li><div class="setup"><h3>Подними свой сервер</h3><p>Он бесплатный. Открой Netlify и войди через GitHub, дальше по порядку:</p><p><a class="go" href="https://app.netlify.com/start">Открыть Netlify</a></p><div class="acts">
+<div><b>GitHub, потом репозиторий eiaiserias</b><span>Нет в списке? Разреши Netlify доступ к нему.</span></div>
+<div><b>Branch to deploy</b><span>Обязательно выбери ветку claude/history-topic-selection-8g5hqu.</span></div>
+<div><b>Environment variables</b><span>Добавь переменную. Key: CR_TOKEN, Value: твой ключ игры.</span></div>
+<div><b>Deploy</b><span>Остальные поля не трогай.</span></div></div>
+<button class="go" data-copy="CR_TOKEN">Скопировать CR_TOKEN</button><p>Ключ лежит на <a href="https://developer.clashroyale.com">developer.clashroyale.com</a> в My Account. Если делаешь новый, впиши IP <b>45.79.218.79</b>, с другим работать не будет.</p><button class="go" data-copy="45.79.218.79">Скопировать IP</button></div>
+<div class="live"><h3>Сервер работает</h3><p>Проверь его: впиши ник и клан любого игрока, хоть свой.</p><div id="test"></div></div></li>
+<li><div class="setup"><h3>Открой адрес сервера</h3><p>Через пару минут Netlify покажет адрес, похожий на имя.netlify.app. Открой его. Там будет эта же страница, но с проверкой и кнопкой «Скопировать адрес». Дальше иди по ней.</p></div>
+<div class="live"><h3>Скопируй адрес для команды</h3><p class="addr" id="addr"></p><button class="go" id="copy">Скопировать адрес</button></div></li>
+<li><div><h3>Собери команду</h3><p>В приложении «Команды» нужны четыре действия в таком порядке. Уже собирал со Scriptable? Удали Run Script и Base64, на их место поставь «Получить содержимое URL».</p><div class="acts">
 <div><b>Сделать снимок экрана</b></div><div><b>Извлечь текст из изображения</b><span>Снимок экрана подставится сам.</span></div>
-<div><b>Run Script (Scriptable)</b><span>Script: «Колода». Parameter: «Текст из изображения». Open When Run или Run In App: выключено.</span></div>
-<div><b>Base64</b><span>Переключи «Кодировать» на «Декодировать».</span></div><div><b>Показать контент</b><span>В старых версиях «Показать результат».</span></div></div>
+<div><b>Получить содержимое URL</b><span>Вставь адрес сервера и раскрой действие стрелкой. Метод: POST. Тело запроса: JSON. Добавь поле «Текст»: ключ text, значение «Текст из изображения».</span></div>
+<div><b>Показать контент</b><span>Внутри должно стоять «Содержимое URL».</span></div></div>
 <p>Назови команду «Колода» и нажми ▶. На вопросы iPad отвечай «Разрешать всегда». Вылезла картинка «Не нашёл» или «Не вижу ник»? Всё правильно: боя на экране сейчас нет.</p></div></li>
 <li><div><h3>Включи кнопку</h3><p>Настройки → Универсальный доступ → Касание → AssistiveTouch. Включи его, нажми «Одиночное касание» и выбери в списке «Колода». Кружок можно перетащить в любое место.</p></div></li>
 <li><div><h3>Нажимай в бою</h3><p>Дождись, пока слева вверху появятся ник и клан, и нажми кружок. Колода обычно появляется через несколько секунд. На экране VS нажимать рано: клана там ещё не видно.</p></div></li>
@@ -59,18 +66,21 @@ details{margin-top:6px}summary{cursor:pointer;min-height:44px;padding:10px 0;col
 
 <section class="band"><div class="in"><h2>Если не работает</h2><dl>
 <div><dt>«Клана не видно»</dt><dd>У соперника нет клана. Игра не даёт искать по одному нику, поэтому найти можно только тех, кто в топ-1000 рейтинга.</dd></div>
-<div><dt>Вместо картинки длинная каша из букв</dt><dd>В действии Base64 осталось «Кодировать», а нужно «Декодировать».</dd></div>
-<div><dt>Игра сворачивается, открывается Scriptable</dt><dd>В действии Run Script выключи Open When Run или Run In App.</dd></div>
-<div><dt>«Ключ создан для другого IP»</dt><dd>Создай новый ключ с IP 45.79.218.79, запусти скрипт в Scriptable и вставь его.</dd></div>
+<div><dt>«Текст с экрана не пришёл»</dt><dd>В «Получить содержимое URL» проверь: метод POST, тело JSON, внутри поле с переменной «Текст из изображения».</dd></div>
+<div><dt>Page not found</dt><dd>Адрес должен заканчиваться на /deck.</dd></div>
+<div><dt>Ключ не подошёл или создан для другого IP</dt><dd>Сделай новый ключ с IP 45.79.218.79. В Netlify замени CR_TOKEN в Environment variables и запусти Trigger deploy.</dd></div>
 <div><dt>Ник прочитался неправильно</dt><dd>Нажми ещё раз, когда поверх ника ничего не летит. Редкие значки и иероглифы iPad может не прочитать.</dd></div>
 <div><dt>Война кланов и драфт</dt><dd>Там другие колоды, поэтому картинке не верь.</dd></div></dl></div></section>
 
 <section class="band soft"><div class="in"><h2>За это могут забанить</h2><p>Supercell <a href="https://supercell.com/en/safe-and-fair-play/">запрещает</a> сторонние программы, которые вмешиваются в игру, и осенью 2026 <a href="https://www.dexerto.com/gaming/clash-royale-recruits-creator-of-ai-cheating-tool-to-help-catch-cheaters-3430356/">объявила охоту</a> на читы с ИИ. Кнопка в игру не лезет и только читает открытые данные, но прямого разрешения на такое нет. На официальных турнирах подсказки <a href="https://blog.squrs.com/clashroyale/esports/crl_2026_rulebook">запрещены правилами</a>.</p></div></section>
 <script>{
-const $=i=>document.getElementById(i),src=$('src');
+const $=i=>document.getElementById(i);
 $('dot').onclick=()=>$('pad').classList.toggle('off');
-const copy=async(b,t)=>{const was=b.dataset.was||(b.dataset.was=b.textContent);let ok=true;try{await navigator.clipboard.writeText(t)}catch(e){src.closest('details').open=b.id==='code';if(b.id==='code'){src.focus();src.setSelectionRange(0,t.length)}try{ok=b.id==='code'&&document.execCommand('copy')}catch(e){ok=false}}
-b.textContent=ok?'Скопировано':b.id==='code'?'Выдели текст ниже и скопируй':'Скопируй цифры вручную';setTimeout(()=>b.textContent=was,3000)};
+const copy=async(b,t)=>{const was=b.dataset.was||(b.dataset.was=b.textContent);let ok=true;try{await navigator.clipboard.writeText(t)}catch(e){ok=false}
+b.textContent=ok?'Скопировано':'Выдели и скопируй вручную';setTimeout(()=>b.textContent=was,3000)};
 document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>copy(b,b.dataset.copy));
-fetch('koloda.js').then(r=>r.ok?r.text():Promise.reject()).then(t=>{src.value=t;$('code').onclick=()=>copy($('code'),t)}).catch(()=>{src.value='Скрипт не загрузился. Обнови страницу.';$('code').textContent='Обновить страницу';$('code').onclick=()=>location.reload()});
+const live=()=>{const a=new URL('deck',location.href).href;document.body.classList.add('on');$('addr').textContent=a;$('copy').onclick=()=>copy($('copy'),a);
+$('test').innerHTML='<form id="f"><input id="nick" placeholder="Ник" aria-label="Ник" required><input id="clan" placeholder="Клан" aria-label="Клан" required><button class="go">Показать колоду</button></form><p id="say" role="status"></p><img id="shot" alt="Ответ сервера" hidden>';
+$('f').onsubmit=e=>{e.preventDefault();const i=$('shot');i.hidden=true;$('say').textContent='Ищу…';i.onload=()=>{i.hidden=false;$('say').textContent=''};i.onerror=()=>$('say').textContent='Сервер не ответил. Попробуй ещё раз.';i.src='deck?'+new URLSearchParams({nick:$('nick').value.trim(),clan:$('clan').value.trim(),t:Date.now()})}};
+fetch('deck').then(r=>r.text()).then(t=>t.startsWith('Текст с экрана')&&live()).catch(()=>{});
 }</script></body></html>

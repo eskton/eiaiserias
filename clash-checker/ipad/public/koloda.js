@@ -68,7 +68,7 @@ async function api(path, again = true) {
   if (again && (!code || (code >= 500 && code !== 503))) return api(path, false); // посредник изредка сбоит
   const ip = data && /ip/i.test(String(data.reason) + String(data.message));
   throw new Error(
-    code === 403 ? (ip ? 'Ключ создан для другого IP. Создай новый с IP 45.79.218.79.' : 'Ключ не подошёл. Запусти скрипт в Scriptable и вставь его заново.')
+    code === 403 ? (ip ? 'Ключ создан для другого IP. Создай новый с IP 45.79.218.79.' : 'Ключ не подошёл. Создай новый с IP 45.79.218.79 и вставь его заново.')
       : code === 429 ? 'Слишком много запросов. Подожди полминуты.'
       : code === 503 ? 'У игры техработы.'
       : code ? 'Игра не ответила (ошибка ' + code + '). Нажми ещё раз.' : 'Нет связи с интернетом.');
@@ -110,8 +110,8 @@ async function inClan(nick, clan, found, number, late) {
         for (const m of members) {
           /* ник не прочитался, но в этом клане у кого-то ровно столько же кубков */
           const s = rank(nick, m.name) || (number && c.s > 2 && m.trophies === number ? 0.5 : 0), at = when(m.lastSeen);
-          /* соперник сейчас в игре, поэтому тех, кто давно не заходил, ставим ниже */
-          if (s) found.push({ tag: m.tag, s, c: c.s, on: !at || Date.now() - at < 6 * 36e5 });
+          /* соперник сейчас в игре, поэтому тех, кто давно не заходил, ставим ниже; при проверке вручную рейтинга нет, и это неважно */
+          if (s) found.push({ tag: m.tag, s, c: c.s, on: !number || !at || Date.now() - at < 6 * 36e5 });
         }
       }
     }));
@@ -128,7 +128,7 @@ async function inTop(words, number, found) {
 }
 
 async function find({ words, number }) {
-  const found = [], start = Date.now(), late = () => Date.now() - start > 7000;
+  const found = [], start = Date.now(), late = () => Date.now() - start > 6000;
   const top = inTop(words, number, found);
   /* клан стоит прямо над рейтингом, а между ним и ником мог затесаться мусор */
   const end = words.length - 1, pairs = [[0, end], [0, 1], [1, end], [0, 2]].filter(([a, b], i, all) => a < b && b <= end && all.findIndex((p) => p[0] === a && p[1] === b) === i);
@@ -267,7 +267,7 @@ function message(title, text) {
 /* ---------- запуск ---------- */
 async function answer(screen) {
   const { words, number, versus } = screen;
-  if (!Keychain.contains(KEY)) return message('Нет ключа', 'Открой Scriptable, запусти этот скрипт и вставь ключ.');
+  if (!Keychain.contains(KEY)) return message('Нет ключа', 'Вставь ключ с developer.clashroyale.com. Куда именно, написано в инструкции.');
   if (!words.length) return message('Не вижу ник', 'Нажимай, когда бой уже начался: ник и клан соперника слева вверху.');
   try {
     const found = await find(screen);

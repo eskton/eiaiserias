@@ -1,0 +1,13 @@
+# Сервер для кнопки «Колода» (clash-checker/ipad). Остальные папки репозитория Netlify не трогает.
+[build]
+  base = "clash-checker/ipad"
+  publish = "public"
+  command = "echo ok"
+
+[functions]
+  external_node_modules = ["@napi-rs/canvas"]
+  included_files = [
+    "public/koloda.js",
+    "node_modules/@fontsource/rubik/files/*-{400,700}-normal.woff2",
+    "node_modules/@fontsource/noto-emoji/files/*-{400,700}-normal.woff2",
+  ]
