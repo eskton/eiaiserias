@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Колода соперника на iPad</title>
+<meta name="claude:search" content="Пошаговая настройка плавающей кнопки для Clash Royale на iPad и iPhone: нажал в бою, и поверх игры видна колода соперника. На странице есть кнопка «Скопировать скрипт» для Scriptable, список действий для приложения «Команды» и рисунок арены, где кнопку можно нажать. Чекер колоды, deck checker.">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1a2b);--ink:light-dark(#13233a,#eaf1fb);--soft:light-dark(#e6f0fd,#1a2a42);--line:light-dark(#c5d8f1,#30435f);--blue:light-dark(#1c66cf,#174f9f);--mag:light-dark(#a812b8,#e58bf5)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Rubik,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,5vw,60px) max(5vw,16px)}.in{max-width:1080px;margin:auto}
+h1,h2{font-weight:800;line-height:1.08;margin:0;text-wrap:balance}h1{font-size:clamp(34px,5.4vw,52px)}h2{font-size:clamp(24px,3vw,32px);margin-bottom:18px}h3{font-size:20px;line-height:1.25;margin:0 0 6px}
+p{margin:0 0 12px;max-width:64ch}a{color:var(--mag)}
+header{background:var(--blue);color:#fff}header .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,5vw,64px);align-items:center}header p{font-size:19px;margin-top:16px}
+.pad{position:relative;max-width:430px;width:100%;margin:auto;background:#10151f;border-radius:28px;padding:14px;box-shadow:0 18px 0 -6px #0003}
+.pad svg{display:block;width:100%;border-radius:16px}.pad img{position:absolute;left:12%;right:12%;top:19%;width:76%;border-radius:14px;box-shadow:0 10px 30px #0009;transition:opacity .2s}.pad.off img{opacity:0}
+.dot{position:absolute;right:5%;bottom:27%;width:58px;height:58px;border-radius:18px;border:0;background:#1d2430d9;padding:0;cursor:pointer}.dot::before{content:"";position:absolute;inset:11px;border-radius:50%;background:#fff;box-shadow:0 0 0 5px #fff6}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ffd43b;outline-offset:3px}
+.hint{font-size:15px;text-align:center;margin:14px auto 0;max-width:none}
+ol{list-style:none;counter-reset:n;margin:0;padding:0}ol>li{counter-increment:n;display:grid;grid-template-columns:52px minmax(0,1fr);gap:16px;padding:24px 0;border-top:1px solid var(--line)}ol>li:first-child{border:0;padding-top:0}
+ol>li::before{content:counter(n);font-weight:800;font-size:26px;width:52px;height:52px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center}
+.go{font:500 17px/1.2 Rubik,system-ui,sans-serif;min-height:48px;padding:12px 20px;border:0;border-radius:12px;background:light-dark(#a812b8,#b423c6);color:#fff;cursor:pointer;margin:4px 8px 8px 0}
+.acts{display:grid;gap:8px;margin:6px 0 16px;max-width:640px}.acts div{background:var(--soft);border-radius:12px;padding:12px 16px}.acts b{display:block;font-weight:500}.acts span{font-size:15px}
+details{margin-top:6px}summary{cursor:pointer;min-height:44px;padding:10px 0;color:var(--mag)}textarea{width:100%;height:240px;font:13px/1.4 ui-monospace,Menlo,monospace;background:var(--soft);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px}
+.soft{background:var(--soft)}dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 40px;margin:0}dt{font-weight:500}dd{margin:2px 0 0;font-size:16px}
+@media(max-width:680px){header .in,dl{grid-template-columns:minmax(0,1fr)}ol>li{grid-template-columns:40px minmax(0,1fr);gap:12px}ol>li::before{width:40px;height:40px;font-size:20px}.pad{max-width:340px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<header class="band"><div class="in"><div>
+<h1>Колода соперника на iPad</h1>
+<p>Плавающая кнопка поверх Clash Royale. Нажал в начале боя, iPad сам прочитал ник и клан и показал, чем соперник играл в прошлом бою.</p>
+<p>Настроить нужно один раз, компьютер не нужен. На iPhone всё так же.</p>
+</div><div><div class="pad" id="pad">
+<svg viewBox="0 0 300 410" role="img" aria-label="Арена Clash Royale с ником соперника слева вверху">
+<defs><pattern id="g" width="30" height="30" patternUnits="userSpaceOnUse"><rect width="30" height="30" fill="#d9a066"/><path d="M0 0h15v15H0zM15 15h15v15H15z" fill="#cf9459"/></pattern><g id="t"><path d="M0 9h34v31H0z" fill="#9aa5b5"/><path d="M22 9h12v31H22z" fill="#7d889a"/><path d="M-3 2h40v11H-3z" fill="currentColor"/><path d="M8-9l5 6 4-9 4 9 5-6v13H8z" fill="#ffd43b"/></g></defs>
+<path fill="#7d4a3a" d="M0 0h300v410H0z"/><path fill="url(#g)" d="M30 38h240v290H30z"/><path fill="#d6453f" opacity=".45" d="M30 38h240v138H30z"/>
+<path fill="#4aa8e8" d="M30 174h240v24H30z"/><path fill="#8a5a3c" d="M66 170h30v32H66zM204 170h30v32h-30z"/>
+<g color="#d6453f"><use href="#t" x="64" y="92"/><use href="#t" x="202" y="92"/><use href="#t" x="133" y="58"/></g><g color="#2f7de1"><use href="#t" x="64" y="236"/><use href="#t" x="202" y="236"/><use href="#t" x="133" y="272"/></g>
+<path fill="#0007" d="M0 0h300v36H0z"/><g font-family="Rubik,sans-serif" font-weight="800"><text x="10" y="16" font-size="12" fill="#ff7ad1">Соперник</text><text x="10" y="29" font-size="9" fill="#fff">Его клан</text><text x="290" y="15" font-size="9" fill="#ffe9b8" text-anchor="end">Осталось</text><text x="290" y="30" font-size="14" fill="#fff" text-anchor="end">2:51</text></g>
+<path fill="#1c66cf" d="M0 336h300v74H0z"/><g fill="#f4e6c8"><rect x="62" y="342" width="44" height="50" rx="5"/><rect x="112" y="342" width="44" height="50" rx="5"/><rect x="162" y="342" width="44" height="50" rx="5"/><rect x="212" y="342" width="44" height="50" rx="5"/></g><rect x="62" y="397" width="194" height="8" rx="4" fill="#7a1688"/><rect x="62" y="397" width="136" height="8" rx="4" fill="#e052f2"/>
+</svg><img src="deck.jpg" alt="Картинка с колодой: восемь карт, средний эликсир и вторая колода мельче"><button class="dot" id="dot" aria-label="Показать или убрать колоду"></button></div>
+<p class="hint">Нажми кружок. В игре будет такой же.</p></div></div></header>
+
+<main class="band"><div class="in"><h2>Настройка</h2><ol>
+<li><div><h3>Скопируй свой ключ игры</h3><p>Открой <a href="https://developer.clashroyale.com">developer.clashroyale.com</a>, войди, зайди в My Account и открой ключ. Скопируй длинную строку целиком.</p><p>Если ключа нет, нажми Create New Key и впиши IP <b>45.79.218.79</b>. С другим IP работать не будет.</p><button class="go" data-copy="45.79.218.79">Скопировать IP</button></div></li>
+<li><div><h3>Поставь Scriptable и вставь скрипт</h3><p>Приложение бесплатное: <a href="https://apps.apple.com/app/id1405459188">Scriptable в App Store</a>. Открой его, нажми «+», вставь скрипт и назови «Колода» (название меняется сверху).</p><button class="go" id="code">Скопировать скрипт</button><p>Нажми ▶ и вставь ключ. Потом впиши ник и клан любого игрока, хоть свой. Появилась картинка с колодой — значит, ключ работает.</p><details><summary>Показать скрипт</summary><textarea id="src" readonly aria-label="Текст скрипта">Загружается…</textarea></details></div></li>
+<li><div><h3>Собери команду</h3><p>Открой приложение «Команды», нажми «+» и добавь пять действий в таком порядке. Ищи их по названию.</p><div class="acts">
+<div><b>Сделать снимок экрана</b></div><div><b>Извлечь текст из изображения</b><span>Снимок экрана подставится сам.</span></div>
+<div><b>Run Script (Scriptable)</b><span>Script: «Колода». Parameter: «Текст из изображения». Open When Run или Run In App: выключено.</span></div>
+<div><b>Base64</b><span>Переключи «Кодировать» на «Декодировать».</span></div><div><b>Показать контент</b><span>В старых версиях «Показать результат».</span></div></div>
+<p>Назови команду «Колода» и нажми ▶. На вопросы iPad отвечай «Разрешать всегда». Вылезла картинка «Не нашёл» или «Не вижу ник»? Всё правильно: боя на экране сейчас нет.</p></div></li>
+<li><div><h3>Включи кнопку</h3><p>Настройки → Универсальный доступ → Касание → AssistiveTouch. Включи его, нажми «Одиночное касание» и выбери в списке «Колода». Кружок можно перетащить в любое место.</p></div></li>
+<li><div><h3>Нажимай в бою</h3><p>Дождись, пока слева вверху появятся ник и клан, и нажми кружок. Колода обычно появляется через несколько секунд. На экране VS нажимать рано: клана там ещё не видно.</p></div></li>
+</ol></div></main>
+
+<section class="band soft"><div class="in"><h2>Что на картинке</h2><dl>
+<div><dt>Зелёная галочка у ника</dt><dd>Ник и клан совпали, игрок недавно был в сети.</dd></div><div><dt>Жёлтый вопрос</dt><dd>Похож, но может быть тёзка. Сверь ник с экраном.</dd></div>
+<div><dt>Большая колода</dt><dd>С ней он играл прошлый бой. В моей проверке следующий бой был с ней же 32 раза из 36.</dd></div><div><dt>Маленькая колода снизу</dt><dd>Вторая колода, которой он часто играет.</dd></div></dl></div></section>
+
+<section class="band"><div class="in"><h2>Если не работает</h2><dl>
+<div><dt>«Клана не видно»</dt><dd>У соперника нет клана. Игра не даёт искать по одному нику, поэтому найти можно только тех, кто в топ-1000 рейтинга.</dd></div>
+<div><dt>Вместо картинки длинная каша из букв</dt><dd>В действии Base64 осталось «Кодировать», а нужно «Декодировать».</dd></div>
+<div><dt>Игра сворачивается, открывается Scriptable</dt><dd>В действии Run Script выключи Open When Run или Run In App.</dd></div>
+<div><dt>«Ключ создан для другого IP»</dt><dd>Создай новый ключ с IP 45.79.218.79, запусти скрипт в Scriptable и вставь его.</dd></div>
+<div><dt>Ник прочитался неправильно</dt><dd>Нажми ещё раз, когда поверх ника ничего не летит. Редкие значки и иероглифы iPad может не прочитать.</dd></div>
+<div><dt>Война кланов и драфт</dt><dd>Там другие колоды, поэтому картинке не верь.</dd></div></dl></div></section>
+
+<section class="band soft"><div class="in"><h2>За это могут забанить</h2><p>Supercell <a href="https://supercell.com/en/safe-and-fair-play/">запрещает</a> сторонние программы, которые вмешиваются в игру, и осенью 2026 <a href="https://www.dexerto.com/gaming/clash-royale-recruits-creator-of-ai-cheating-tool-to-help-catch-cheaters-3430356/">объявила охоту</a> на читы с ИИ. Кнопка в игру не лезет и только читает открытые данные, но прямого разрешения на такое нет. На официальных турнирах подсказки <a href="https://blog.squrs.com/clashroyale/esports/crl_2026_rulebook">запрещены правилами</a>.</p></div></section>
+<script>{
+const $=i=>document.getElementById(i),src=$('src');
+$('dot').onclick=()=>$('pad').classList.toggle('off');
+const copy=async(b,t)=>{const was=b.dataset.was||(b.dataset.was=b.textContent);let ok=true;try{await navigator.clipboard.writeText(t)}catch(e){src.closest('details').open=b.id==='code';if(b.id==='code'){src.focus();src.setSelectionRange(0,t.length)}try{ok=b.id==='code'&&document.execCommand('copy')}catch(e){ok=false}}
+b.textContent=ok?'Скопировано':b.id==='code'?'Выдели текст ниже и скопируй':'Скопируй цифры вручную';setTimeout(()=>b.textContent=was,3000)};
+document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>copy(b,b.dataset.copy));
+fetch('koloda.js').then(r=>r.ok?r.text():Promise.reject()).then(t=>{src.value=t;$('code').onclick=()=>copy($('code'),t)}).catch(()=>{src.value='Скрипт не загрузился. Обнови страницу.';$('code').textContent='Обновить страницу';$('code').onclick=()=>location.reload()});
+}</script></body></html>
